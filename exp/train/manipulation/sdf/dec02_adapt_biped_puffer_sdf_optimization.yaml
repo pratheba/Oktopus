@@ -1,0 +1,147 @@
+# BIPED + PUFFER — SDF adaptation STARTING TEMPLATE; NOT geometry validated.
+# IMPORTANT: Replace BIPED_SHAPE_ID with exact dataset ID in every target_key.
+# Verify body, neck, r_arm, l_arm exist in the Biped handle/feature dictionary.
+# Adaptation parameters are copied from the NOV25 Armadillo puffer reference.
+# Re-tune source/target intervals, scale, and rotation for Biped anatomy.
+# Corresponding direct-cut config: sdf_udf/dec02_biped_puffer_sdf_udf.yaml
+# Requires SDF fused exterior and ownership manifest for direct UDF cutting.
+sdf_projection_workers_0054: 2
+sdf_projection_cache_0054: true
+sdf_projection_refine_fast_0055: true
+sdf_projection_profile_split_0055: false
+sdf_projection_leafsize_0056: 32
+sdf_prediction_scratch_dir_0056: /tmp
+sdf_prediction_zero_copy_write_0056: true
+sdf_inference_batch_size: 262144
+sdf_perf_timing: true
+sdf_localize_after_gate: true
+dcsdd_bounded_filtering: true
+dcsdd_filter_batch_size: 262144
+dcsdd_fast_bbox_marking: true
+dcsdd_crop_grid: true
+sdf_candidate_piecewise_0057: false
+sdf_localize_sphere_0058: false
+sdf_localize_reuse_0059: false
+sdf_projection_grid_0062: false
+sdf_projection_bound_query_0062: false
+combine_adaptations: true
+export_individual_meshes: true
+adaptations:
+- target_key: biped_6_v1|body
+  accessory_key: puffer_3_v1|body
+  mode: direct
+  cache_as: biped_puffer_body
+  src_0: 0.1
+  src_1: 0.9
+  tgt_0: 0.1
+  tgt_1: 0.9
+  scale: 0.9
+  rot_deg: 0.0
+  wrap_radius: false
+  rigid_radius: true
+  use_accessory_support_clamp: true
+  support_rho_limit: 1.0
+  support_w_limit: 999.0
+  support_positive_value: 1.0
+  support_clamp_verbose: true
+  auto_avatar_snug_field: true
+  snug_field_n_s: 24
+  snug_field_n_theta: 48
+  snug_surface_band: 0.01
+  snug_target_gap: 0.05
+  snug_gain: 2.0
+  snug_min_scale: 0.0
+  snug_max_scale: 1.4
+  snug_min_count: 6
+  snug_smooth_s: 0.75
+  snug_smooth_theta: 0.75
+  snug_debug: true
+  accessory_offset_mode: none
+  use_soft_snug: true
+  local_offset_strength: 0.15
+  local_offset_band: 0.03
+  local_offset_gate_sigma: 0.01
+  use_hard_avatar_clamp: true
+  hard_clearance: 0.001
+  avatar_clearance: 0.001
+  cut_avatar: false
+  name: body
+- target_key: biped_6_v1|r_arm
+  accessory_key: puffer_3_v1|r_arm
+  mode: direct
+  cache_as: biped_puffer_r_arm
+  src_0: 0.3
+  src_1: 0.9
+  tgt_0: 0.9
+  tgt_1: 0.3
+  scale: 0.8
+  rot_deg: 0.0
+  wrap_radius: true
+  rigid_radius: false
+  auto_avatar_snug_field: true
+  snug_field_n_s: 12
+  snug_field_n_theta: 48
+  snug_surface_band: 0.01
+  snug_target_gap: 0.05
+  snug_gain: 3.0
+  snug_min_scale: 0.8
+  snug_max_scale: 1.4
+  snug_min_count: 6
+  snug_smooth_s: 0.75
+  snug_smooth_theta: 0.75
+  snug_debug: true
+  accessory_offset_mode: none
+  use_soft_snug: true
+  local_offset_strength: 0.15
+  local_offset_band: 0.03
+  local_offset_gate_sigma: 0.01
+  use_hard_avatar_clamp: true
+  hard_clearance: 1.0e-05
+  avatar_clearance: 1.0e-05
+  cut_avatar: false
+  name: r_arm
+- target_key: biped_6_v1|l_arm
+  accessory_key: puffer_3_v1|l_arm
+  mode: direct
+  cache_as: biped_puffer_l_arm
+  src_0: 0.0
+  src_1: 0.9
+  tgt_0: 0.3
+  tgt_1: 0.9
+  scale: 0.8
+  rot_deg: 0.0
+  wrap_radius: true
+  rigid_radius: false
+  auto_avatar_snug_field: true
+  snug_field_n_s: 12
+  snug_field_n_theta: 48
+  snug_surface_band: 0.01
+  snug_target_gap: 0.05
+  snug_gain: 3.0
+  snug_min_scale: 0.8
+  snug_max_scale: 1.4
+  snug_min_count: 6
+  snug_smooth_s: 0.75
+  snug_smooth_theta: 0.75
+  snug_debug: true
+  accessory_offset_mode: local
+  use_soft_snug: true
+  local_offset_strength: 0.15
+  local_offset_band: 0.03
+  local_offset_gate_sigma: 0.01
+  use_hard_avatar_clamp: true
+  hard_clearance: 1.0e-05
+  avatar_clearance: 1.0e-05
+  cut_avatar: false
+  name: l_arm
+root_leaves:
+  output_mode: separate_parts
+  export_legacy_combined: false
+  parts:
+    body:
+      adaptation_name: body
+    r_arm:
+      adaptation_name: r_arm
+    l_arm:
+      adaptation_name: l_arm
+sdf_fused_exterior_0087: true

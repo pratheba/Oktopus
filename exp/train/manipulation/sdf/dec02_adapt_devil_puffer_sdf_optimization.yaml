@@ -57,7 +57,7 @@ adaptations:
   snug_gain: 5.0
   snug_min_scale: 0.0
   snug_max_scale: 0.8
-  use_tiled_detail: true
+  use_tiled_detail: false
   detail_tile_start: 0.1
   detail_tile_end: 0.8
   name: body
@@ -135,7 +135,7 @@ adaptations:
   accessory_key: puffer_3_v1|l_arm
   mode: direct
   cache_as: devil_puffer_r_arm_1
-  src_0: 0.1
+  src_0: 0.2
   src_1: 0.9
   tgt_0: 0.9
   tgt_1: 0.3
@@ -170,7 +170,7 @@ adaptations:
   accessory_key: puffer_3_v1|r_arm
   mode: direct
   cache_as: devil_puffer_r_arm_2
-  src_0: 0.1
+  src_0: 0.2
   src_1: 0.9
   tgt_0: 0.9
   tgt_1: 0.3
