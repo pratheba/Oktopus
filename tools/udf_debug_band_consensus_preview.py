@@ -160,7 +160,8 @@ def run(*, sdf, udf_root, owner_npz, common_yaml, out, surface_radius=.025,
         debug_radius=.025, min_mesh_support_fraction=.05, normal_dot=.55,
         fill_hops=2, min_faces=80, min_area_fraction=.004,
         max_plane_rms=.025, normal_coherent=.87, max_near_fraction=.35,
-        seam_protect_hops=2, bands=DEFAULT_BANDS):
+        seam_protect_hops=2, bands=DEFAULT_BANDS,
+        apply_support_cut=False):
     sdf, udf_root, owner_npz, out = map(Path, (sdf, udf_root, owner_npz, out))
     mesh = trimesh.load(str(sdf), force='mesh', process=False)
     if not isinstance(mesh, trimesh.Trimesh) or len(mesh.faces) == 0:
@@ -277,6 +278,12 @@ def run(*, sdf, udf_root, owner_npz, common_yaml, out, surface_radius=.025,
     uncertain = unsupported & ~candidate
     if not np.any(supported):
         raise ValueError('No matching UDF mesh support; inspect coordinate frames')
+    if apply_support_cut:
+        bad_parts = [p['part'] for p in reports
+                     if p.get('faces', 0) > 0 and not p['alignment_ok']]
+        if bad_parts:
+            raise ValueError('Refusing to cut: poor UDF/SDF alignment for '
+                             + ', '.join(bad_parts))
 
     out.mkdir(parents=True, exist_ok=True)
     for name, mask in [('supported', supported),
@@ -286,6 +293,11 @@ def run(*, sdf, udf_root, owner_npz, common_yaml, out, surface_radius=.025,
                        ('unsupported_raw', unsupported),
                        ('preview_kept', ~candidate)]:
         subsets(mesh, mask, out / f'{name}.ply')
+    if apply_support_cut:
+        # Precisely the SDF-face subset exported as supported.ply, *not*
+        # the conservative geometry-cap candidate/veto selection.
+        subsets(mesh, supported, out / 'fused_multiband_support_kept.ply')
+        subsets(mesh, ~supported, out / 'fused_multiband_support_removed.ply')
     np.savez_compressed(out / 'consensus.npz',
                         mesh_support=mesh_support, supported=supported,
                         geometry_cap_like=cap_like,
@@ -293,6 +305,9 @@ def run(*, sdf, udf_root, owner_npz, common_yaml, out, surface_radius=.025,
                         uncertain=uncertain, part_index=part_idx)
     report = {'source_sdf': str(sdf), 'udf_root': str(udf_root),
               'ownership_npz': str(owner_npz), 'source_faces': n,
+              'cut_mode': 'multiband_support' if apply_support_cut else 'preview_only',
+              'multiband_support_kept_faces': int(supported.sum()),
+              'multiband_support_removed_faces': int((~supported).sum()),
               'bands': list(bands), 'surface_radius_world': surface_radius,
               'debug_radius_world': debug_radius, 'supported_faces': int(supported.sum()),
               'unsupported_candidate_faces': int(candidate.sum()),
@@ -300,7 +315,9 @@ def run(*, sdf, udf_root, owner_npz, common_yaml, out, surface_radius=.025,
               'uncertain_faces': int(uncertain.sum()), 'protected_seam_faces': int(seam.sum()),
               'per_part': reports, 'candidate_region_details': cap_regions,
               'warnings': [
-                  'Preview only: never modifies original SDF or performs 0103 cleanup.',
+                  'Non-destructive output: never modifies original SDF or performs 0103 cleanup.',
+                  'When apply_support_cut is enabled, all faces outside supported are removed in the new output.',
+                  'Inspect cut mesh for scattered valid-surface holes before using downstream.',
                   'near_0.010...0.050 are nested point sets, not independent surfaces.',
                   'A missing UDF point is not in itself proof of a physical opening.',
                   'SDF/UDF geometry may be displaced where UDF disables SDF snug/detail.',
@@ -332,6 +349,8 @@ def main():
     parser.add_argument('--normal-coherent', type=float, default=.87)
     parser.add_argument('--max-near-fraction', type=float, default=.35)
     parser.add_argument('--seam-protect-hops', type=int, default=2)
+    parser.add_argument('--apply-support-cut', action='store_true',
+                        help='Also export the actual SDF cut: keep exactly supported faces')
     args = parser.parse_args()
     run(sdf=args.sdf, udf_root=args.udf_root,
         owner_npz=args.ownership_npz, common_yaml=args.common_yaml,
@@ -343,7 +362,8 @@ def main():
         max_plane_rms=args.max_plane_rms,
         normal_coherent=args.normal_coherent,
         max_near_fraction=args.max_near_fraction,
-        seam_protect_hops=args.seam_protect_hops)
+        seam_protect_hops=args.seam_protect_hops,
+        apply_support_cut=args.apply_support_cut)
 
 
 if __name__ == '__main__':

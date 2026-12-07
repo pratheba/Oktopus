@@ -52,11 +52,36 @@ def main():
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--skip-connected-cleanup', action='store_true',
                     help='Save direct classifications only; do not run connected unknown cleanup')
+    ap.add_argument('--cut-mode', choices=('direct', 'multiband_support'),
+                    default='direct', help='Optional SDF-face support-mask cutter')
+    ap.add_argument('--udf-only-root', type=Path, default=None,
+                    help='UDF-only extraction folder with *_direct_*.ply and udf_debug/')
+    ap.add_argument('--common-yaml', type=Path, default=None,
+                    help='The exact common adaptation YAML used for SDF and UDF')
+    ap.add_argument('--reuse-consistency', type=Path, default=None,
+                    help='Use an existing 0100 consistency.npz; skip learned-model rerun')
+    ap.add_argument('--surface-radius', type=float, default=0.025)
+    ap.add_argument('--debug-radius', type=float, default=0.025)
+    ap.add_argument('--normal-dot-support', type=float, default=0.55)
+    ap.add_argument('--fill-hops', type=int, default=2)
     args = ap.parse_args()
     try:
         selected_parts = parse_parts(args.parts)
     except ValueError as exc:
         ap.error(str(exc))
+    if args.cut_mode == 'multiband_support':
+        if args.udf_only_root is None or args.common_yaml is None:
+            ap.error('multiband_support requires --udf-only-root and --common-yaml')
+        if not args.udf_only_root.is_dir():
+            ap.error(f'UDF-only root not found: {args.udf_only_root}')
+        if not args.common_yaml.is_file():
+            ap.error(f'Common YAML not found: {args.common_yaml}')
+        if not args.skip_connected_cleanup:
+            ap.error('multiband_support requires --skip-connected-cleanup (no 0103)')
+    elif args.reuse_consistency is not None:
+        ap.error('--reuse-consistency is only valid for multiband_support')
+    if args.reuse_consistency is not None and not args.reuse_consistency.is_file():
+        ap.error(f'0100 consistency not found: {args.reuse_consistency}')
     if needs_nonbody_opt_in(selected_parts) and not args.allow_uncalibrated_nonbody:
         ap.error('Non-body 0100 UDF distance thresholds are not calibrated. '
                  'For an experimental all-parts preview, pass '
@@ -73,12 +98,24 @@ def main():
     if dest.exists() and not args.dry_run:
         ap.error('Output already exists; use a new --out')
     if not args.dry_run:
-        for path in (sdf / 'riggable_fused_sdf_exterior.ply',
-                     sdf / 'root_leaves_ownership.json', ROOT / args.config):
+        needed = [sdf / 'riggable_fused_sdf_exterior.ply',
+                  sdf / 'root_leaves_ownership.json']
+        if args.reuse_consistency is None:
+            needed.append(ROOT / args.config)
+        for path in needed:
             if not path.is_file():
                 ap.error(f'Required SDF/model input missing: {path}')
         if not (sdf / 'riggable_parts').is_dir():
             ap.error(f'Missing SDF riggable_parts: {sdf / "riggable_parts"}')
+    if args.reuse_consistency is not None:
+        import json
+        prior_report_file = args.reuse_consistency.parent / 'report.json'
+        if not prior_report_file.is_file():
+            ap.error('Reusing 0100 requires its report.json beside consistency.npz')
+        prior_report = json.loads(prior_report_file.read_text(encoding='utf-8'))
+        prior_source = prior_report.get('source_fused_sdf')
+        if not prior_source or Path(prior_source).resolve() != (sdf / 'riggable_fused_sdf_exterior.ply').resolve():
+            ap.error('Reused 0100 consistency was generated for a different SDF source')
     if args.udf_run:
         print('[udf direct fused 0107] --udf-run is deprecated and ignored; '
               'no saved 0092 evidence is read')
@@ -102,13 +139,40 @@ def main():
     print('[udf direct fused 0100] query parts:', selected_parts)
     print('[udf direct fused 0100] new output:', dest / 'udf_direct_fused_0100')
     if args.dry_run:
-        print('Command:', ' '.join(cmd))
+        if args.reuse_consistency is None:
+            print('Command:', ' '.join(cmd))
+        else:
+            print('[multiband_support] reuse ownership:', args.reuse_consistency)
         return
-    try:
-        runtime.write_text(yaml.safe_dump(udf_cfg, sort_keys=False), encoding='utf-8')
-        subprocess.run(cmd, cwd=ROOT, check=True)
-    finally:
-        runtime.unlink(missing_ok=True)
+    if args.reuse_consistency is None:
+        try:
+            runtime.write_text(yaml.safe_dump(udf_cfg, sort_keys=False), encoding='utf-8')
+            subprocess.run(cmd, cwd=ROOT, check=True)
+        finally:
+            runtime.unlink(missing_ok=True)
+    if args.cut_mode == 'multiband_support':
+        from udf_debug_band_consensus_preview import run as consensus_run
+        ownership = (args.reuse_consistency if args.reuse_consistency is not None
+                     else dest / 'udf_direct_fused_0100' / 'consistency.npz')
+        result_dir = dest / 'udf_direct_fused_0100' / 'multiband_support'
+        report = consensus_run(
+            sdf=sdf / 'riggable_fused_sdf_exterior.ply',
+            owner_npz=ownership,
+            common_yaml=args.common_yaml,
+            udf_root=args.udf_only_root,
+            out=result_dir,
+            surface_radius=args.surface_radius,
+            debug_radius=args.debug_radius,
+            normal_dot=args.normal_dot_support,
+            fill_hops=args.fill_hops,
+            apply_support_cut=True,
+        )
+        print('[udf 0100 multiband_support] SDF kept:',
+              result_dir / 'fused_multiband_support_kept.ply')
+        print('[udf 0100 multiband_support] kept:',
+              report['multiband_support_kept_faces'], 'removed:',
+              report['multiband_support_removed_faces'])
+        return
     if not args.skip_connected_cleanup:
         # Direct UDF and connected-region cleanup are a single user-facing run.
         # Import the tested 0103 implementation: no second shell invocation.

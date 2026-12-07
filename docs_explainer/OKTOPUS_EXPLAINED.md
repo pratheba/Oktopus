@@ -19,7 +19,7 @@ Links are relative to this folder, so they open in your editor.
 7. [Adaptation: mapping a world point into accessory space](#7-adaptation-the-core-mapping)
 8. [SDF composition: avatar-aware corrections, groups, parts, fused exterior](#8-sdf-composition)
 9. [Seam optimization](#9-seam-optimization)
-10. [How the UDF is used with the SDF](#10-how-the-udf-is-used-with-the-sdf)
+10. [The UDF: composition, and how it turns the SDF into the final output](#10-the-udf-composition-and-how-it-turns-the-sdf-into-the-final-output)
 11. [Cleaning: what happens after a cut](#11-cleaning)
 12. [Surface extraction](#12-surface-extraction)
 13. [Engineering layer: patch numbers, streaming, flags](#13-engineering-layer)
@@ -77,11 +77,15 @@ flowchart TD
     PART --> FUSED[Fused exterior = min over parts]
   end
   TR1 --> NET1
-  EX --> CUT
-  FUSED --> CUT[UDF cut: query learned UDF on SDF mesh faces]
-  TR2 --> CUT
-  CUT --> CLEAN[clip, fill small holes, boundary smoothing,<br/>strip rebuild, largest component]
-  CLEAN --> OUT[Riggable parts + fused exterior + GLB]
+  subgraph UDFQ[UDF: no field composition]
+    TR2 --> UQ[per item: same T_i inverse + seam warp,<br/>no snug/clearance/blend/min]
+  end
+  FUSED --> CUT[0100: query U_i on fused SDF faces,<br/>min over owners, three states]
+  UQ --> CUT
+  CUT --> CU[0106: connected unknown removal,<br/>largest component]
+  CU --> OUT[Final: trimmed fused exterior]
+  EX --> OLD[older per-item cutter + clip / smooth / strip rebuild]
+  UQ --> OLD
 ```
 
 Entry points:
@@ -300,7 +304,7 @@ Regularizers:
 - **Code:** $10^{-4}\,\mathbb E\lVert z_c\rVert^2$.
 - **Total variation** on every feature plane, with $L_1$ weight $10^{-6}$ and $L_2$ weight $10^{-8}$ ([loss_3dvec.py:205](../src/training/loss_3dvec.py#L205)). On the $(s,\theta)$ planes it includes a **wrap term** $|G_{:,0}-G_{:,W-1}|$, which encourages continuity across $\theta=\pm\pi$.
 
-There is no eikonal term in the active configs. The SDF network is therefore a **regressed** distance field, and $\lVert\nabla\varphi\rVert = 1$ is not enforced. This matters in §10.4.
+There is no eikonal term in the active configs. The SDF network is therefore a **regressed** distance field, and $\lVert\nabla\varphi\rVert = 1$ is not enforced. This matters in §10.5.
 
 ---
 
@@ -514,9 +518,14 @@ $\rho_n$ and $\theta$ are then rebuilt. For wrap items the pivot $p$ is the **cu
 
 ---
 
-## 10. How the UDF is used with the SDF
+## 10. The UDF: composition, and how it turns the SDF into the final output
 
-This is the part that is easiest to get confused about, so it is laid out in steps.
+This is the part that is easiest to get confused about, so it is laid out in steps. Here is the short version.
+
+- **The SDF builds the geometry.** It goes through all of §8 and is meshed.
+- **The UDF never becomes a mesh in the final output.** It is adapted with the same mapping and queried on the triangles of the SDF mesh. It then decides which triangles are kept.
+
+§10.1–10.2 explain why both fields are needed. §10.3 covers what happens to the UDF field itself, which is its "composition". §10.4 traces the full path from the two fields to the final file.
 
 ### 10.1 Three fields, three roles
 
@@ -526,83 +535,231 @@ This is the part that is easiest to get confused about, so it is laid out in ste
 | Accessory **SDF** $\Phi$ | **closed** (capped) accessory parts | inside $<0$ | accessory **plus caps over openings** | the geometry: watertight, robust meshing |
 | Accessory **UDF** $U$ | **open** accessory parts | $\ge 0$ | accessory only, with no caps | the **topology of openings**: deciding which SDF faces are false caps |
 
-"Implicit" here just means any field whose level set is the surface. The SDF is an implicit with a sign and a volume. The UDF is an implicit with no sign. Its surface is the set $\{U=0\}$, where $U$ has a kink rather than a sign change.
+"Implicit" here just means any field whose level set is the surface. The SDF is an implicit with a sign and a volume. The UDF is an implicit with no sign. Its surface is the set $\lbrace U=0 \rbrace$, where $U$ has a kink rather than a sign change.
 
 ### 10.2 Why both are needed
 
 - **An SDF cannot represent an opening.** A neck hole is not a volume boundary. To train an SDF you must cap it (§5.2), and then the capped disk is genuinely part of the learned surface.
-- **A UDF can represent openings, but it is hard to mesh.** There is no sign change for marching cubes, the gradient is discontinuous on the surface, and a regressed UDF never reaches exactly $0$. The repository tried direct UDF meshing:
-  - `AgentUDF`, using **DualMesh-UDF** ([agent_3dvec_udf.py:225](../src/app/agent_3dvec_udf.py#L225)), with central-difference gradients at a quarter of the finest octree cell and a far sentinel outside support;
+- **A UDF can represent openings, but it is hard to mesh.** There is no sign change for marching cubes, the gradient is discontinuous on the surface, and a regressed UDF never reaches exactly $0$. The repository tried meshing the UDF directly:
+  - `AgentUDF`, using **DualMesh-UDF** ([agent_3dvec_udf.py:225](../src/app/agent_3dvec_udf.py#L225)), with central-difference gradients at a quarter of the finest octree cell and a far sentinel outside support. Each adaptation item is meshed **separately** ([:837](../src/app/agent_3dvec_udf.py#L837)), and nothing combines the items.
   - **NSD-UDF** diagnostics (`agent_3dvec_udf_nsdudf*.py`).
 
-  Holes, fragments, and resolution sensitivity follow from the problems above.
-- **The hybrid.** Take the **surface** from the SDF, which is watertight, easy to mesh, and already has the body-aware corrections and seams. Take the **openings** from the UDF. Since the UDF was trained without caps,
-  $$U(x)\approx 0 \text{ on true fabric},\qquad U(x)\approx \operatorname{dist}(x,\ \partial\text{opening}) > 0 \text{ on a cap}.$$
-  A cap face is a face of the SDF mesh where the UDF says "there is no fabric here".
+  Holes, fragments, and resolution sensitivity follow from the problems above. These meshes are diagnostics, not the output.
+- **The hybrid.** Take the **surface** from the SDF, which is watertight, easy to mesh, and already has the body-aware corrections and seams. Take the **openings** from the UDF. Since the UDF was trained without caps, $U(x)\approx 0$ on true fabric, while on a cap $U(x)$ is roughly the distance to the edge of the opening, which is greater than $0$. A cap face is a face of the SDF mesh where the UDF says "there is no fabric here".
 
-### 10.3 Step by step: the face-level cutter
+### 10.3 UDF composition: what happens to the UDF field
 
-`AgentUDFCut` ([agent_3dvec_udf_cut.py](../src/app/agent_3dvec_udf_cut.py)) has a docstring that summarizes it: "This does *not* mesh the UDF. The input Marching-Cubes mesh remains the geometry source."
+**Short answer: no composed UDF field is ever built.** The SDF goes through §8 and becomes a single field $\Phi_{\text{fused}}$, which is then meshed. The UDF has no equivalent of that. Each adaptation item's UDF is evaluated on its own. The items are combined only when the per-face **decisions** are made, never as a field.
 
-1. **Same mapping.** For each SDF-mesh face, query $U$ through exactly the same adaptation $T^{-1}$ and seam warp as the SDF used (`_query_adapted_raw_udf`, [agent_3dvec_udf.py:157](../src/app/agent_3dvec_udf.py#L157)). For seam-corrected items, the support gate is deferred until after the warp, so valid points are not rejected early. Points outside support receive the far sentinel and are marked **invalid**. The output is clamped with $\max(\cdot,0)$, never with $|\cdot|$.
-2. **Face score** ([:1135](../src/app/agent_3dvec_udf_cut.py#L1135)): sample the centroid and the three edge midpoints, and take
-   $$\operatorname{score}(f) = \operatorname{median}\{U(\text{valid samples})\},$$
-   usable only if the centroid is valid and at least two samples are valid.
-3. **Hysteresis thresholds** (Canny-style; [:1931](../src/app/agent_3dvec_udf_cut.py#L1931)). Seeds are $\{f : \operatorname{score}\ge\tau_s\}$ and growable faces are $\{f : \operatorname{score}\ge\tau_g\}$, with $\tau_g<\tau_s$. The configured world values are $\tau_s = 0.02$ and $\tau_g = 0.01$. Take connected components of the growable set under face adjacency.
+#### Step 1: one adapted UDF per adaptation item
+
+Item $i$ is the same YAML entry the SDF used (avatar interval → accessory interval, wrap/rigid, scale, tilt, and so on). Its adapted UDF is defined in two cases.
+
+If $x$ is inside the support of item $i$:
+
+$$U_i(x) = \max\Big( f_\theta^{\text{UDF}}\big( W_i( T_i^{-1}(x) ) \big),\ 0 \Big)$$
+
+Otherwise, $U_i(x)$ is **invalid**. The code stores it as the far value $0.1$ and keeps a separate `valid = False` flag.
+
+The pieces of this formula are:
+
+- $T_i^{-1}$ is the same pull-back as the SDF, `localize_samples_adapt` (§7).
+- $W_i$ is the same seam query warp as the SDF, from `build_seam_plan` on the same `blend_groups` ([agent_3dvec_udf_cut.py:2730](../src/app/agent_3dvec_udf_cut.py#L2730)). For seam-corrected items, the support gate is deferred until after the warp ([agent_3dvec_udf.py:188](../src/app/agent_3dvec_udf.py#L188)). Otherwise valid points would be rejected before the seam correction could map them back.
+- $f_\theta^{\text{UDF}}$ is the UDF network's full output `dist`, which is base plus gated detail (§4.4).
+- $\max(\cdot,0)$ removes small negative outputs. The code never uses the absolute value ([agent_3dvec_udf.py:58](../src/app/agent_3dvec_udf.py#L58)).
+- $\text{supp}_i$ (the support) is the set of points that `localize_samples_adapt` reports as inside. Everything else is **invalid**. Invalid is a separate state; it is not "far from the surface" ([agent_3dvec_udf.py:157](../src/app/agent_3dvec_udf.py#L157)).
+
+#### Step 2: which SDF composition steps the UDF also gets
+
+| SDF step | Applied to the UDF? | Notes |
+|---|---|---|
+| Adaptation $T_i^{-1}$ (§7): wrap/rigid radius, scale, tilt, attach blend | **yes, identical** | same `localize_samples_adapt` call |
+| Multiplicative snug (radial scale inside $T_i^{-1}$) | **only if** the item has `shared_snug_field` | Loads the field that the SDF run saved. It is never rebuilt from unsigned distances ([agent_3dvec_udf.py:861](../src/app/agent_3dvec_udf.py#L861), [_localize.py:1659](../src/ngc/pwla_curve/_localize.py#L1659)) |
+| Seam query warp $W_i$ (§9) | **yes, identical** | `udf_cut_apply_seam_warp`, default on |
+| Support clamp (§8.1) | no | replaced by the validity flag: outside support means unknown |
+| Soft snug, hard clearance, `cut_avatar`, shell thinning (§8.2) | **no** | listed in `_IGNORED_SDF_KEYS` ([agent_3dvec_udf.py:33](../src/app/agent_3dvec_udf.py#L33)) |
+| Detail re-gate, tiled detail, additive snug, final carve (§8.2) | **no** | same |
+| Blend-group crossfade / smooth-min (§8.3) | **no** | |
+| Part min, fused min, postblend avatar Boolean (§8.4) | **no** (not as a field) | replaced by the per-face owner rule in step 3 |
+
+**Why the field operators are not applied.** Every operator in §8.2–8.4 assumes a field with a sign:
+
+- **Clearance and cut.** $\max(U,\ c-\Phi_{\text{av}})$ is not a Boolean for an unsigned field. Near the body, $c-\Phi_{\text{av}}>0$, so the zero set of real fabric would be lifted away and the fabric deleted.
+- **Crossfade.** For $\omega\in(0,1)$, $(1-\omega)U_L+\omega U_R=0$ only where **both** $U_L$ and $U_R$ are zero. A crossfade would therefore erase the surface in the seam band instead of blending it.
+- **Smooth-min.** It subtracts $k h (1-h)$, so it can go negative, which means nothing for a UDF.
+
+Only the plain min (the union of surfaces) is meaningful for UDFs. Step 3 is exactly that min, written as a decision rule.
+
+#### Step 3: how the items are combined (a union by min, with validity bookkeeping)
+
+For a face $f$ of the fused SDF mesh, the code uses the following quantities:
+
+- **Part** $P(f)$: the root/leaf part the face is routed to (§10.4, step 4).
+- **Owners** $O(f)$: the adaptation items of part $P(f)$ whose avatar-curve interval, padded by $0.035$, contains the curve parameter that the centroid of $f$ projects to. Overlaps are kept, so a face in a seam band has two owners ([udf_cut_final_root_leaves.py:89](../src/app/udf_cut_final_root_leaves.py#L89)).
+- **Owner score** $\sigma_i(f)$: the median of $U_i$ over the valid samples among the centroid and the three edge midpoints. It is usable only if the centroid and at least two samples are valid ([agent_3dvec_udf_cut.py:1135](../src/app/agent_3dvec_udf_cut.py#L1135)).
+- **Per-owner state** ([udf_direct_surface_0100.py:30](../src/app/udf_direct_surface_0100.py#L30)):
+  - *supported* if $\sigma_i\le\tau_g$;
+  - *absent* if $\tau_s\le\sigma_i<\text{far}$;
+  - otherwise *unknown*, which covers invalid, between the two thresholds, or saturated at the far value.
+  - The defaults are $\tau_g=0.01$ and $\tau_s=0.02$, and each item can override them.
+
+The combination rule ([udf_direct_surface_0100.py:11](../src/app/udf_direct_surface_0100.py#L11)) is equivalent to hysteresis on the **min-union of the owners**. Let $V(f)$ be the owners of $f$ that have a valid score.
+
+**Keep** $f$ if
+
+$$\min_{i \in V(f)} \sigma_i(f) \le \tau_g$$
+
+**Remove** $f$ if every owner is valid, that is $V(f) = O(f)$ and $O(f)$ is not empty, and
+
+$$\min_{i \in O(f)} \sigma_i(f) \ge \tau_s \quad \text{and} \quad \max_{i \in O(f)} \sigma_i(f) < \text{far}$$
+
+**Unknown** otherwise. Unknown faces are kept.
+
+So the UDF counterpart of the SDF union $\Phi = \min_i \Phi_i$ is
+
+$$U_{\text{union}}(x) = \min_{i \in O} U_i(x)$$
+
+It differs from the SDF composition in three ways:
+
+1. It is evaluated **only on SDF mesh faces**, never on a grid.
+2. It is taken only over the owners of the face's own part.
+3. An invalid owner is **never** treated as a large distance.
+
+The third point is the important one. If invalid owners were filled with the far value, $\min$ would still work for "keep", but "remove" would fire wherever the adaptation does not reach. Missing evidence would then become a cut.
+
+#### A consequence to keep in mind for the paper
+
+§8.2–8.4 move the SDF surface: clearance pushes it out, the carve cuts it, and smooth-min bulges it at seams. The UDF is not moved by those operators. On real fabric, therefore, the UDF evaluated on the SDF surface is not zero. It is roughly $\lVert \nabla g \rVert$ times the displacement that those operators caused (§10.5). Wherever an operator moves the surface by more than about $\tau_s$, real fabric will score as *absent*.
+
+Three parts of the design absorb this:
+
+- the gap between $\tau_g$ and $\tau_s$;
+- the veto by any supporting owner;
+- the rule that unknown faces are kept.
+
+This is also why the thresholds are only validated for `body`. The consequence follows from the code; it has not been measured here.
+
+### 10.4 From SDF + UDF to the final mesh (current path, 0100–0107)
+
+```mermaid
+flowchart TD
+  SDFRUN[SDF run, riggable] --> F[riggable_fused_sdf_exterior.ply<br/>mesh of Phi_fused]
+  SDFRUN --> RP[riggable_parts/ + root_leaves_ownership.json]
+  F --> ROUTE[0107 route each fused face to a part<br/>nearest aligned SDF part triangle]
+  RP --> ROUTE
+  ROUTE --> OWN[owners per face:<br/>items of that part whose curve interval covers it]
+  UDFNET[UDF network] --> Q[U_i = UDF at W_i T_i^-1 x<br/>centroid + 3 edge midpoints]
+  OWN --> Q
+  Q --> ST[per owner: supported / absent / unknown]
+  ST --> CONS[combine owners:<br/>keep / remove / unknown]
+  CONS --> CU[0106 connected-unknown removal]
+  CU --> LCC[keep largest component if it is at least 85 percent]
+  LCC --> OUT[fused_kept_connected_unknown_preview.ply]
+```
+
+Step by step:
+
+1. **Run the SDF first** (§8, riggable output). Its folder `inference/<size>/<sdf_run>/<shape>/` must contain three things:
+   - `riggable_fused_sdf_exterior.ply`, the mesh of the zero set of $\Phi_{\text{fused}}$ (§8.4), which still has its caps;
+   - `riggable_parts/`;
+   - `root_leaves_ownership.json`.
+2. **Launch** `tools/udf_0100_run_direct.py` ([:60](../tools/udf_0100_run_direct.py#L60)):
+   - It checks that those inputs exist ([:76](../tools/udf_0100_run_direct.py#L76)).
+   - It refuses non-body parts unless `--allow-uncalibrated-nonbody` is passed (0102: omitting `--parts` now means all parts).
+   - It writes a temporary YAML with `udf_direct_fused_0100.enabled: true`.
+   - It runs `test_sdf_udf_cut.py` with `--udf-far-value 0.1` ([:95](../tools/udf_0100_run_direct.py#L95)).
+   - `--udf-run` is ignored, so no saved UDF evidence is reused and every query is fresh.
+3. **Dispatch.** `AgentUDFCut.action_part_adapt_udf_cut` ([agent_3dvec_udf_cut.py:2707](../src/app/agent_3dvec_udf_cut.py#L2707)) builds the seam plan, sees the 0100 flag ([:2773](../src/app/agent_3dvec_udf_cut.py#L2773)), and calls `_cut_fused_direct_0100` ([:2512](../src/app/agent_3dvec_udf_cut.py#L2512)).
+4. **Route faces to parts** (0107, [:2547](../src/app/agent_3dvec_udf_cut.py#L2547)). The Boolean union re-meshed the surface, so face indices no longer say which part a face came from. The code therefore does the following:
+   - For each fused face, it finds the nearest triangle on the SDF part meshes that is within 1.75 times the edge length and has normal dot product of at least 0.55.
+   - Unmatched faces get part $-1$ and end up unknown, which means they are kept.
+   - The step aborts if more than 5% of faces are unmatched.
+5. **Find owners and query** ([:2584](../src/app/agent_3dvec_udf_cut.py#L2584)–[:2640](../src/app/agent_3dvec_udf_cut.py#L2640)):
+   - Within each requested part, faces are assigned to owners by curve interval ([:2617](../src/app/agent_3dvec_udf_cut.py#L2617)).
+   - Each owner's $U_i$ is queried in batches, and `classify_owner_scores` turns the scores into states.
+   - Four per-face counters are kept: `assigned`, `valid`, `supported`, `absent`.
+6. **Combine** with `classify_consistency` ([:2654](../src/app/agent_3dvec_udf_cut.py#L2654)), using the rule from §10.3. The run aborts if every face would be removed. It writes `udf_direct_fused_0100/`, containing:
+   - `fused_direct_kept.ply`, `_removed.ply`, `_unknown.ply`;
+   - per-part removed/unknown meshes;
+   - `consistency.npz` and `report.json`.
+7. **Connected-unknown removal** (0103/0106, run in the same command, [udf_0100_run_direct.py:112](../tools/udf_0100_run_direct.py#L112); [udf_0103_connected_unknown_preview.py:26](../tools/udf_0103_connected_unknown_preview.py#L26)). An edge-connected unknown region within one part is removed only if all of these hold:
+   - its area is at least 0.5% of the part's area;
+   - at least 60% of it has invalid UDF evidence;
+   - at least 80% of its boundary contacts, and at least 4 of them, are confirmed removals;
+   - it contains **no** supported face.
+
+   This catches caps that sit just outside the query support, such as the puffer bottom at 1024³.
+8. **Debris removal.** The largest edge-connected component is kept if it holds at least 85% of the faces ([:142](../tools/udf_0103_connected_unknown_preview.py#L142)).
+9. **Final file:** `inference/<size>/<out>/<shape>/udf_connected_final_0106/fused_kept_connected_unknown_preview.ply`.
+
+As a formula: let $M_{\text{SDF}}$ be the faces of the extracted zero set of $\Phi_{\text{fused}}$, $R$ the removed faces, and $C$ the selected connected-unknown regions. Then
+
+$$M_{\text{final}} = \text{LCC}\big( M_{\text{SDF}} \setminus (R \cup C) \big)$$
+
+where LCC keeps the largest connected component, provided it holds at least 85% of the faces.
+
+**What the final mesh is, and what it is not:**
+
+- **Every vertex comes from the SDF extraction.** The UDF only deletes faces. It never moves, adds or re-triangulates anything.
+- **No boundary cleanup runs in this path.** Sub-triangle clipping, hole filling, Taubin and spline smoothing, and strip rebuild (§11) belong to the earlier per-item cutter (§10.6). Opening boundaries therefore follow marching-cubes triangle edges, which gives a staircase edge.
+- **The mesh is open and may be non-manifold.** The run's own `report.json` says so.
+- **Only the fused exterior is trimmed.** The riggable per-part meshes are not. Trimming per part is the older `udf_cut_direct_root_leaves` path (`_cut_final_root_leaf_parts`, [:2136](../src/app/agent_3dvec_udf_cut.py#L2136)).
+- **Caps outside every owner's support remain**, unless step 7 catches them.
+- **Non-body thresholds are uncalibrated.** An all-parts run is labelled a diagnostic ([README_UDF_0102_ALL_PARTS.md](../README_UDF_0102_ALL_PARTS.md)).
+
+### 10.5 The metric problem and its calibration
+
+As shown at the end of §7, the adapted UDF $g = U\circ T^{-1}$ has the right zero set, but its values are **not world distances**. Near the surface, $g(x) \approx \lVert \nabla g \rVert \cdot d_{\text{world}}(x)$.
+
+`_estimate_udf_metric_calibration` ([agent_3dvec_udf_cut.py:220](../src/app/agent_3dvec_udf_cut.py#L220)) works as follows:
+
+1. It takes up to 256 low-score faces with scores in $[0.25\tau_s, 0.75\tau_s]$.
+2. It estimates $\lVert \nabla g \rVert$ by central differences, with a step $\epsilon$ of 0.05 times the median edge length.
+3. It reports the median $m$, along with proposed raw thresholds $m \tau_s$ and $m \tau_g$.
+
+This is the first-order "re-distancing" $g / \lVert \nabla g \rVert$, done without differentiating the network. The 0100 path does not apply it automatically. Its thresholds are the configured world values, which is why only `body` is treated as validated.
+
+### 10.6 The earlier per-item face cutter (still reachable)
+
+This path runs when `udf_direct_fused_0100` is off. The cutter works **per adaptation item**, on that item's own SDF mesh (`mc_mesh`), and decides by connected components rather than per face. `AgentUDFCut` ([agent_3dvec_udf_cut.py](../src/app/agent_3dvec_udf_cut.py)) has a docstring that summarizes it: "This does *not* mesh the UDF. The input Marching-Cubes mesh remains the geometry source."
+
+1. **Same mapping.** For each face, query $U_i$ exactly as in §10.3, step 1.
+2. **Face score** ([:1135](../src/app/agent_3dvec_udf_cut.py#L1135)): the median of the valid samples, as above.
+3. **Hysteresis thresholds** (Canny-style; [:1931](../src/app/agent_3dvec_udf_cut.py#L1931)):
+   - Seeds are the faces with score at least $\tau_s$. Growable faces are the faces with score at least $\tau_g$.
+   - Take connected components of the growable set under face adjacency.
 4. **Accept a component** only if all of these hold:
    - it has at least `min_faces` faces;
    - it has at least `min_seed_faces` seeds and a seed fraction of at least `min_seed_fraction`;
    - its area is at least `min_area`;
    - it does **not touch an existing boundary**, when that check is enabled;
    - optionally, it lies within a distance of a reference boundary point cloud.
-5. **Saturation guard** ([:136](../src/app/agent_3dvec_udf_cut.py#L136)). If too few faces have informative, non-sentinel scores, the cutter **abstains** by raising both thresholds above the maximum score. Thresholds are never re-estimated from the mesh's own score distribution; the docstring explains that doing so would teach the cutter to tolerate the very caps it should remove.
+5. **Saturation guard** ([:136](../src/app/agent_3dvec_udf_cut.py#L136)). If too few faces have informative, non-sentinel scores, the cutter **abstains** by raising both thresholds above the maximum score. Thresholds are never re-estimated from the mesh's own score distribution. The docstring explains that doing so would teach the cutter to tolerate the very caps it should remove.
 6. **Remove** the accepted components, then clean up (§11).
 
-### 10.4 The metric problem and its calibration
+The per-item results are then carried over to the combined or riggable meshes in one of several ways:
 
-As shown at the end of §7, the adapted UDF $g = U\circ T^{-1}$ has the right zero set, but its values are **not world distances**. Near the surface, $g(x) \approx \lVert\nabla g\rVert\, d_{\text{world}}(x)$. `_estimate_udf_metric_calibration` ([:220](../src/app/agent_3dvec_udf_cut.py#L220)) takes up to 256 low-score faces with scores in $[0.25\tau_s, 0.75\tau_s]$. It estimates $\lVert\nabla g\rVert$ by central differences with $\epsilon = 0.05\times$ the median edge length, and reports the median $m$ along with proposed raw thresholds $m\,\tau_s$ and $m\,\tau_g$. This is the first-order "re-distancing" $g/\lVert\nabla g\rVert$, without differentiating the network.
-
-### 10.5 The newest path: direct three-state UDF on the fused exterior (0100 to 0107)
-
-The fused exterior (§8.4) is **remeshed** by the Boolean, so faces no longer belong to one item. The current pipeline is `tools/udf_0100_run_direct.py`:
-
-1. **Route faces to parts** (0107, [udf_fused_part_ownership_0107.py](../src/app/udf_fused_part_ownership_0107.py)). For each fused face, find the nearest **aligned** triangle on the saved SDF part meshes, within a distance tolerance and above a normal-dot threshold. Unmatched faces get owner $-1$. The step aborts if more than 5% of faces are unmatched.
-2. **Query every owning adaptation item** of that part at the face samples.
-3. **Three-state decision per owner** ([udf_direct_surface_0100.py:30](../src/app/udf_direct_surface_0100.py#L30)):
-   - valid and $\operatorname{score}\le\tau_g$: **supported**;
-   - valid and $\tau_s \le \operatorname{score} < \text{far}$: **absent**;
-   - otherwise: **unknown**.
-4. **Combine owners** ([:11](../src/app/udf_direct_surface_0100.py#L11)):
-   $$\text{keep} = (\#\text{supported} > 0),\qquad \text{remove} = (\#\text{assigned} > 0)\wedge(\#\text{valid}=\#\text{assigned})\wedge(\#\text{absent}=\#\text{assigned})\wedge\neg\text{keep},$$
-   and everything else is **unknown, and kept**. One supporting owner vetoes a cut. Missing evidence is never treated as absence.
-5. **Connected unknown removal** (0103/0106). An unknown region is removed only if all of these hold:
-   - it is edge-connected within one routed part;
-   - its area is at least 0.5% of that part's area;
-   - at least 60% of its area is invalid-UDF;
-   - at least 80% of its boundary contacts, and at least 4 of them, are confirmed removals;
-   - it contains **no** supported face.
-
-   This handles caps that sit just outside the adaptation's query support, such as the puffer bottom at 1024³.
-6. **Keep the largest edge-connected component** ([udf_cut_reconcile_0079.py:71](../src/app/udf_cut_reconcile_0079.py#L71)), when it holds at least 85% of the faces. This removes debris.
-
-Earlier variants are still present:
-
-- **0071**: an end-cap guard that keeps a component only if it is near a curve endpoint and oriented across the axis.
+- **0044 transfer**: the removed geometry is transferred by nearest triangle within each root/leaf object.
 - **0079**: multi-owner vote agreement.
-- **0081**: curve-local expansion, growing seeds only through shared mesh edges with a bounded arc-length walk.
-- **0092**: transferring per-part decisions onto the fused mesh by nearest triangle.
+- **0081**: curve-local expansion, which grows seeds only through shared mesh edges with a bounded arc-length walk.
+- **0092**: per-part decisions are transferred onto the fused mesh.
+- **0071**: an end-cap guard keeps a component only if it is near a curve endpoint and oriented across the axis.
 
-These are best read as the evolution that led to the three-state rule.
+These are best read as the evolution that led to the three-state rule in §10.3–10.4. Its main change was to stop using removed or kept geometry as a stand-in for UDF evidence, and to query the UDF directly on the final fused faces.
 
-### 10.6 In one sentence
+### 10.7 In one sentence
 
-**The SDF decides where the surface can be; the UDF decides where the surface actually exists.** Cutting is a classification of SDF-mesh faces using the UDF as evidence, with explicit abstention when the evidence is missing.
+**The SDF decides where the surface can be; the UDF decides where the surface actually exists.** No UDF field is composed. Each item's adapted UDF is queried on the fused SDF mesh, the owners of each face are combined by a min-union with explicit "unknown", and the final output is the SDF mesh minus the faces that every owner validly agrees are absent.
 
 ---
 
 ## 11. Cleaning
 
-A face cut follows marching-cubes edges, so a new opening is jagged and may leave slivers. Cleanup is local and opt-in:
+A face cut follows marching-cubes edges, so a new opening is jagged and may leave slivers. Cleanup is local and opt-in.
+
+> **Scope.** These steps belong to the per-item cutter (§10.6). The current fused path (§10.4) does not run them. Its final mesh keeps the raw marching-cubes boundary. To get smooth openings in the final output, these steps would have to be applied after 0106.
+
+
 
 | Step | Code | What it does | Math |
 |---|---|---|---|
@@ -657,7 +814,7 @@ These are findings from the code, not verified bugs. Each one is worth a deliber
 2. **The θ seam of the planes is not periodic in sampling.** `grid_sample` uses `padding_mode="border"`, and continuity at $\theta=\pm\pi$ is encouraged only by the TV wrap term. Circular padding, or sampling a padded copy, would make it exact.
 3. **`base2_only` is empty with the current schedule**, because `base1_epoch == base2_epoch == 1000`. Confirm whether this is intended.
 4. **The arc-length map uses smoothstep** (§7, step 2). The accessory's interval ends are compressed into zero-derivative regions, so a garment rim is stretched along the avatar. This may be intentional, giving a soft start, but it is a modelling choice to state in the paper or replace with a linear map.
-5. **Composed fields are not distance fields.** Pull-back by a non-isometric $T^{-1}$, together with min/max/smooth-min and the additive terms, gives a field whose zero set is right but whose magnitude is only a bound. That is fine for meshing, but it matters wherever a threshold is compared in "world units": the clearance $c$, snug bands, and the UDF $\tau_s,\tau_g$. The metric calibration in §10.4 is the principled fix. Using it, rather than hand-set thresholds, would strengthen the paper.
+5. **Composed fields are not distance fields.** Pull-back by a non-isometric $T^{-1}$, together with min/max/smooth-min and the additive terms, gives a field whose zero set is right but whose magnitude is only a bound. That is fine for meshing, but it matters wherever a threshold is compared in "world units": the clearance $c$, snug bands, and the UDF $\tau_s,\tau_g$. The metric calibration in §10.5 is the principled fix. Using it, rather than hand-set thresholds, would strengthen the paper.
 6. **No eikonal regularization.** The SDF is regressed with L1 near the surface. If thresholds on $\Phi$ matter, consider an eikonal term, or report gradient-norm statistics.
 7. **The axial radius $x_r \equiv 1$**, so the longitudinal coordinate $w$ is not normalized by any length scale. It is nonzero only beyond the curve ends, but those are exactly the cap regions.
 8. **Thresholds are partly uncalibrated off the body.** The patch notes say the tentacle UDF thresholds are not independently validated (`--allow-uncalibrated-nonbody`).
@@ -752,7 +909,7 @@ These explain *why* Oktopus avoids meshing the UDF and uses it as a classifier i
 - **Liepa. *Filling Holes in Meshes.* SGP 2003**; **Attene. *A lightweight approach to repairing digitized polygon meshes (MeshFix).* Visual Computer 2010.** Background for §5.2's capping.
 - **Jacobson, Kavan, Sorkine-Hornung. *Robust Inside-Outside Segmentation using Generalized Winding Numbers.* SIGGRAPH 2013**; **Barill et al. *Fast Winding Numbers.* SIGGRAPH 2018.** An alternative to explicit capping for signing open meshes, worth discussing as a baseline.
 - **Taubin. *A Signal Processing Approach to Fair Surface Design.* SIGGRAPH 1995.** The λ/μ smoothing in §11.
-- **Canny. *A Computational Approach to Edge Detection.* PAMI 1986.** Hysteresis thresholding, the seed/grow rule in §10.3.
+- **Canny. *A Computational Approach to Edge Detection.* PAMI 1986.** Hysteresis thresholding, the seed/grow rule in §10.6.
 - **Botsch, Kobbelt, Pauly, Alliez, Lévy. *Polygon Mesh Processing.* 2010.** A general reference.
 
 ### 15.11 Rigging the output parts
