@@ -1,0 +1,11 @@
+# FIXED SETTINGS: UDF stage. Extracted unchanged from uploaded Devil UDF YAML.
+# tools/udf_run_direct.py injects udf_direct_fused_0100 at runtime; some legacy
+# udf_cut_* values may not be used by that particular direct-cutting code path.
+udf_model_batch_size: 32768
+udf_cut_query_batch_size: 32768
+udf_cut_seed_world: 0.02
+udf_cut_grow_world: 0.01
+udf_cut_auto_thresholds:
+  enabled: false
+udf_cut_cleanup_boundary: false
+udf_cut_write_debug_outputs: false

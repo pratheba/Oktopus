@@ -1,0 +1,24 @@
+# FIXED SETTINGS: SDF stage. Extracted unchanged from uploaded Devil SDF YAML.
+# Intended as a starting shared profile; revise intentionally if another case needs different SDF settings.
+sdf_projection_workers_0054: 2
+sdf_projection_cache_0054: true
+sdf_projection_refine_fast_0055: true
+sdf_projection_profile_split_0055: false
+sdf_projection_leafsize_0056: 32
+sdf_prediction_scratch_dir_0056: /tmp
+sdf_prediction_zero_copy_write_0056: true
+sdf_inference_batch_size: 262144
+sdf_perf_timing: true
+sdf_localize_after_gate: true
+dcsdd_bounded_filtering: true
+dcsdd_filter_batch_size: 262144
+dcsdd_fast_bbox_marking: true
+dcsdd_crop_grid: true
+sdf_candidate_piecewise_0057: false
+sdf_localize_sphere_0058: false
+sdf_localize_reuse_0059: false
+sdf_projection_grid_0062: false
+sdf_projection_bound_query_0062: false
+combine_adaptations: true
+export_individual_meshes: false
+sdf_fused_exterior_0087: true

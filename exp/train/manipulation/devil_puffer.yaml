@@ -1,28 +1,6 @@
-# DEVIL + PUFFER — SDF adaptation. Starting point, geometry not yet validated.
-# Source: uploaded adapt_devil_puffer.yaml; standardized to NOV25 SDF config format.
-# The four arm_1/arm_2 segments are kept independent to avoid an untested blend-group union.
-# Corrected r_arm_2 source from puffer|l_arm to puffer|r_arm (check visually).
-sdf_projection_workers_0054: 2
-sdf_projection_cache_0054: true
-sdf_projection_refine_fast_0055: true
-sdf_projection_profile_split_0055: false
-sdf_projection_leafsize_0056: 32
-sdf_prediction_scratch_dir_0056: /tmp
-sdf_prediction_zero_copy_write_0056: true
-sdf_inference_batch_size: 262144
-sdf_perf_timing: true
-sdf_localize_after_gate: true
-dcsdd_bounded_filtering: true
-dcsdd_filter_batch_size: 262144
-dcsdd_fast_bbox_marking: true
-dcsdd_crop_grid: true
-sdf_candidate_piecewise_0057: false
-sdf_localize_sphere_0058: false
-sdf_localize_reuse_0059: false
-sdf_projection_grid_0062: false
-sdf_projection_bound_query_0062: false
-combine_adaptations: true
-export_individual_meshes: true
+# EDIT THIS FILE: shared adaptations and ownership for Devil + puffer.
+# Source: exact uploaded SDF YAML (Dec 2026); no geometry parameters changed.
+# Update this file only, then regenerate BOTH stage YAMLs.
 adaptations:
 - target_key: devil_23_v1|body
   accessory_key: puffer_3_v1|body
@@ -30,7 +8,7 @@ adaptations:
   cache_as: devil_puffer_body
   src_0: 0.0
   src_1: 0.6
-  tgt_0: 0.1
+  tgt_0: 0.15
   tgt_1: 0.8
   scale: 0.9
   rot_deg: 0.0
@@ -56,7 +34,7 @@ adaptations:
   snug_gain: 5.0
   snug_min_scale: 0.0
   snug_max_scale: 0.8
-  use_tiled_detail: true
+  use_tiled_detail: false
   detail_tile_start: 0.1
   detail_tile_end: 0.8
   name: body
@@ -131,10 +109,10 @@ adaptations:
   detail_tile_end: 0.8
   name: l_arm_2
 - target_key: devil_23_v1|r_arm_1
-  accessory_key: puffer_3_v1|r_arm
+  accessory_key: puffer_3_v1|l_arm
   mode: direct
   cache_as: devil_puffer_r_arm_1
-  src_0: 0.3
+  src_0: 0.2
   src_1: 0.9
   tgt_0: 0.9
   tgt_1: 0.3
@@ -169,7 +147,7 @@ adaptations:
   accessory_key: puffer_3_v1|r_arm
   mode: direct
   cache_as: devil_puffer_r_arm_2
-  src_0: 0.3
+  src_0: 0.2
   src_1: 0.9
   tgt_0: 0.9
   tgt_1: 0.3
@@ -210,13 +188,16 @@ root_leaves:
     l_arm_1:
       adaptation_indices:
       - 1
+      attach_to: body
     l_arm_2:
       adaptation_indices:
       - 2
+      attach_to: body
     r_arm_1:
       adaptation_indices:
       - 3
+      attach_to: body
     r_arm_2:
       adaptation_indices:
       - 4
-sdf_fused_exterior_0087: true
+      attach_to: body

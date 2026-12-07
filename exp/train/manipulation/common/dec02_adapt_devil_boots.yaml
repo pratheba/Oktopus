@@ -1,0 +1,54 @@
+# EDIT THIS FILE: shared geometry/ownership for dec02_adapt_devil_boots
+# Generated SDF and UDF YAMLs both inherit these adaptations, in exact order.
+# Extracted from: dec02_adapt_devil_boots_sdf_optimization.yaml
+adaptations:
+- target_key: devil_23_v1|r_leg
+  accessory_key: boots_1_v1|boot
+  wrap_radius: false
+  rigid_radius: true
+  mode: direct
+  src_0: 0.0
+  src_1: 0.85
+  tgt_0: 0.0
+  tgt_1: 0.85
+  scale: 1.0
+  rot_deg: 0.0
+  cache_as: devil_boot_r_leg
+  use_accessory_support_clamp: true
+  support_rho_limit: 1.0
+  support_w_limit: 999.0
+  support_positive_value: 1.0
+  use_soft_snug: false
+  cut_avatar: false
+  avatar_clearance: 0.0001
+  name: boot_r_leg
+- target_key: devil_23_v1|l_leg
+  accessory_key: boots_1_v1|boot
+  wrap_radius: false
+  rigid_radius: true
+  mode: direct
+  src_0: 0.0
+  src_1: 0.85
+  tgt_0: 0.0
+  tgt_1: 0.85
+  scale: 1.0
+  rot_deg: 0.0
+  cache_as: devil_boot_l_leg
+  use_accessory_support_clamp: true
+  support_rho_limit: 1.0
+  support_w_limit: 999.0
+  support_positive_value: 1.0
+  use_soft_snug: false
+  cut_avatar: false
+  avatar_clearance: 0.0001
+  name: boot_l_leg
+root_leaves:
+  output_mode: separate_parts
+  export_legacy_combined: false
+  parts:
+    boot_r_leg:
+      adaptation_indices:
+      - 0
+    boot_l_leg:
+      adaptation_indices:
+      - 1
