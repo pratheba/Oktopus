@@ -10,16 +10,17 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 export PATH="$PATH:/usr/bin"
 
 # ======================== EDIT THESE SETTINGS =========================
-ADAPTATIONS_YAML="exp/train/manipulation/common/dec02_adapt_devil_puffer.yaml"
+CASE="dec02_adapt_devil_puffer_rigid"
+ADAPTATIONS_YAML="exp/train/manipulation/common/${CASE}.yaml"
 SDF_FIXED_YAML="exp/train/manipulation/fixed/sdf.yaml"
-SDF_COMBINED_YAML="exp/train/manipulation/sdf/dec02_adapt_devil_puffer_sdf_optimization.yaml"
-SDF_SETTINGS_KEY="dec02_adapt_devil_puffer"   # key inside fixed/sdf.yaml; independent of filenames
+SDF_COMBINED_YAML="exp/train/manipulation/sdf/${CASE}_sdf_optimization.yaml"
+SDF_SETTINGS_KEY="$CASE"   # key inside fixed/sdf.yaml; independent of filenames
 SDF_NETWORK_CONFIG="config/config_grid_b13d3_devil_puffer.yaml"  # trained model (-c)
 
 RESOLUTION=256
-OUT="adapt_devil_puffer_sdf_r256"          # unique SDF output run name
+OUT="adapt_devil_puffer_rigid_sdf_r${RESOLUTION}"          # unique SDF output run name
 CHECKPOINT="final"
-DRY_RUN=1                                # 1 = print command; 0 = run
+DRY_RUN=0                               # 1 = print command; 0 = run
 EXPECT_FUSED=1                           # 1 = require fused exterior for direct UDF
 
 DCSDD_REPO="third_party/dcsdd"
