@@ -20,13 +20,23 @@ UDF_NETWORK_CONFIG="config/config_udf_grid_b13d3_devil_puffer.yaml" # trained UD
 
 RESOLUTION=256
 SDF_RUN="adapt_devil_puffer_sdf_r${RESOLUTION}"   # the EXACT completed SDF output run
-OUT="adapt_devil_puffer_sdf_r${RESOLUTION}_udf_direct" # NEW UDF output run
+OUT="adapt_devil_puffer_sdf_r${RESOLUTION}_udf_mutliband" # NEW UDF output run
 CHECKPOINT="final"
 DRY_RUN=0                             # 1 = print command; 0 = run
 MODEL_SIZE="4M"
 PARTS="all"
 ALLOW_UNCALIBRATED_NONBODY=1          # required when PARTS=all with 0100 runner
 SKIP_CONNECTED_CLEANUP=0
+
+
+CUT_MODE="multiband_support"
+
+UDF_ONLY_ROOT="inference/4M/devil_puffer_udf_only_r256/devil_23_v1"
+
+# Empty means generate new 0100 consistency data
+REUSE_CONSISTENCY=""
+
+
 # Optional overrides, so the existing r256 run can be reused without editing
 # the SDF/UDF settings above. Ordinary direct mode is unchanged.
 RESOLUTION="${UDF_RESOLUTION_OVERRIDE:-$RESOLUTION}"
