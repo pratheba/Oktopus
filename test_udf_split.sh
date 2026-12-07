@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Oktopus direct UDF cutting from:
-#   (1) exp/train/manipulation/common/$ADAPTATION_YAML   <- SAME editable file as SDF
-#   (2) exp/train/manipulation/fixed/udf.yaml             <- fixed UDF settings
-# The builder combines them into <date>_adapt_<case>_udf_optimization.yaml.
+#   (1) ADAPTATIONS_YAML   <- SAME editable file as SDF (any filename)
+#   (2) UDF_FIXED_YAML    <- fixed UDF settings, explicitly selected
+#   (3) UDF_COMBINED_YAML <- output YAML, explicitly selected
 # Separately, UDF_NETWORK_CONFIG points to the TRAINED UDF MODEL config.
 # Run from your repository root: bash test_udf_split.sh
 set -euo pipefail
@@ -10,8 +10,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 export PATH="$PATH:/usr/bin"
 
 # ======================== EDIT THESE SETTINGS =========================
-CASE="devil_puffer"
-ADAPTATION_YAML="dec02_adapt_devil_puffer.yaml"  # SAME file selected in test_dc_split.sh
+ADAPTATIONS_YAML="exp/train/manipulation/common/dec02_adapt_devil_puffer.yaml" # SAME as SDF
+UDF_FIXED_YAML="exp/train/manipulation/fixed/udf.yaml"
+UDF_COMBINED_YAML="exp/train/manipulation/dec02_adapt_devil_puffer_udf_optimization.yaml"
+UDF_SETTINGS_KEY=""   # empty = defaults only; optionally choose a named case_overrides profile
 UDF_NETWORK_CONFIG="config/config_udf_grid_b13d3_devil_puffer.yaml" # trained UDF model
 
 SDF_RUN="adapt_devil_puffer_sdf_r256"   # the EXACT completed SDF output run
@@ -35,21 +37,11 @@ for run in "$SDF_RUN" "$OUT"; do
   }
 done
 [[ "$OUT" != "$SDF_RUN" ]] || { echo 'OUT and SDF_RUN must differ' >&2; exit 2; }
-[[ "$ADAPTATION_YAML" == *.yaml && "$ADAPTATION_YAML" != */* ]] || {
-  echo 'ADAPTATION_YAML must be a .yaml filename under exp/train/manipulation/common/' >&2; exit 2;
+# UDF's existing runner accepts only a filename from exp/train/manipulation/.
+[[ "$(dirname "$UDF_COMBINED_YAML")" == "exp/train/manipulation" ]] || {
+  echo 'UDF_COMBINED_YAML must be directly under exp/train/manipulation/ for udf_run_direct.py' >&2; exit 2;
 }
-KEY="${ADAPTATION_YAML%.yaml}"
-[[ "$KEY" == *_adapt_* ]] || { echo 'ADAPTATION_YAML must follow <date>_adapt_<case>.yaml' >&2; exit 2; }
-CASE_IN_YAML="${KEY#*_adapt_}"
-[[ "$CASE" == "$CASE_IN_YAML" ]] || {
-  echo "CASE '$CASE' does not match ADAPTATION_YAML '$ADAPTATION_YAML' (expected CASE='$CASE_IN_YAML')" >&2
-  exit 2
-}
-
-COMMON_YAML="exp/train/manipulation/common/$ADAPTATION_YAML"
-FIXED_UDF_YAML="exp/train/manipulation/fixed/udf.yaml"
-UDF_YAML="exp/train/manipulation/${KEY}_udf_optimization.yaml"
-for path in "$COMMON_YAML" "$FIXED_UDF_YAML" "tools/build_split_manipulation.py" "tools/udf_run_direct.py" "$UDF_NETWORK_CONFIG"; do
+for path in "$ADAPTATIONS_YAML" "$UDF_FIXED_YAML" "tools/build_split_manipulation.py" "tools/udf_run_direct.py" "$UDF_NETWORK_CONFIG"; do
   [[ -f "$path" ]] || { echo "Missing required file: $path" >&2; exit 2; }
 done
 
@@ -73,7 +65,7 @@ fi
 PYTHON="$(command -v python3)" || { echo 'python3 is unavailable' >&2; exit 2; }
 
 # Use exactly the common YAML named above, then validate against saved SDF manifest.
-identity=$("$PYTHON" - "$COMMON_YAML" <<'PY'
+identity=$("$PYTHON" - "$ADAPTATIONS_YAML" <<'PY'
 import sys
 from pathlib import Path
 from tools.build_split_manipulation import load_yaml, check_common
@@ -85,23 +77,27 @@ IFS='|' read -r SHAPE FP <<< "$identity"
 SDF_DIR="inference/$MODEL_SIZE/$SDF_RUN/$SHAPE"
 MANIFEST="$SDF_DIR/root_leaves_ownership.json"
 
+# Explicit configuration filenames. Manifest validation is done BEFORE writing UDF YAML.
+builder_cmd=("$PYTHON" tools/build_split_manipulation.py \
+  --adaptations "$ADAPTATIONS_YAML" \
+  --fixed "$UDF_FIXED_YAML" \
+  --output "$UDF_COMBINED_YAML" --print-info)
+[[ -n "$UDF_SETTINGS_KEY" ]] && builder_cmd+=(--settings-key "$UDF_SETTINGS_KEY")
 if [[ -f "$MANIFEST" ]]; then
-  info=$("$PYTHON" tools/build_split_manipulation.py \
-    --case "$KEY" --stage udf --manifest "$MANIFEST" --print-info)
+  builder_cmd+=(--manifest "$MANIFEST")
 elif [[ "$DRY_RUN" == 1 ]]; then
   echo "WARNING: No saved SDF manifest for dry-run: $MANIFEST" >&2
-  info=$("$PYTHON" tools/build_split_manipulation.py \
-    --case "$KEY" --stage udf --print-info)
 else
   echo "ERROR: SDF manifest missing: $MANIFEST" >&2
   exit 2
 fi
-IFS='|' read -r BUILT_KEY BUILT_SHAPE BUILT_FILENAME BUILT_FP <<< "$info"
-[[ "$BUILT_KEY" == "$KEY" && "$BUILT_SHAPE" == "$SHAPE" && "$BUILT_FP" == "$FP" && \
-   "$BUILT_FILENAME" == "${KEY}_udf_optimization.yaml" ]] || {
-  echo 'ERROR: generated UDF YAML does not match the selected adaptation YAML' >&2; exit 2
+info=$("${builder_cmd[@]}")
+IFS='|' read -r BUILT_SOURCE BUILT_SHAPE BUILT_FILENAME BUILT_FP <<< "$info"
+[[ "$BUILT_SHAPE" == "$SHAPE" && "$BUILT_FP" == "$FP" && \
+   "$BUILT_FILENAME" == "$(basename "$UDF_COMBINED_YAML")" ]] || {
+  echo 'ERROR: combined UDF YAML does not match the selected adaptations' >&2; exit 2
 }
-[[ -f "$UDF_YAML" ]] || { echo "Missing assembled UDF YAML: $UDF_YAML" >&2; exit 2; }
+[[ -f "$UDF_COMBINED_YAML" ]] || { echo "Missing combined UDF YAML: $UDF_COMBINED_YAML" >&2; exit 2; }
 
 if [[ "$DRY_RUN" == 0 ]]; then
   [[ -s "$SDF_DIR/riggable_fused_sdf_exterior.ply" ]] || {
@@ -115,9 +111,9 @@ if [[ "$DRY_RUN" == 0 ]]; then
   }
 fi
 
-printf '\n[UDF] Editable YAML:        %s\n' "$COMMON_YAML"
-printf '[UDF] Fixed UDF YAML:       %s\n' "$FIXED_UDF_YAML"
-printf '[UDF] Combined YAML:        %s\n' "$UDF_YAML"
+printf '\n[UDF] Editable YAML:        %s\n' "$ADAPTATIONS_YAML"
+printf '[UDF] Fixed UDF YAML:       %s\n' "$UDF_FIXED_YAML"
+printf '[UDF] Combined YAML:        %s\n' "$UDF_COMBINED_YAML"
 printf '[UDF] Model config:         %s\n' "$UDF_NETWORK_CONFIG"
 printf '[UDF] SDF source run:       %s\n' "$SDF_DIR"
 printf '[UDF] Output: %-19s Resolution: %s\n' "$OUT" "$RESOLUTION"
@@ -128,7 +124,7 @@ fi
 
 cmd=("$PYTHON" tools/udf_run_direct.py --sdf-run "$SDF_RUN"
      --out "$OUT" --shape "$SHAPE" --model-size "$MODEL_SIZE"
-     --yaml "${KEY}_udf_optimization.yaml" --config "$UDF_NETWORK_CONFIG"
+     --yaml "$(basename "$UDF_COMBINED_YAML")" --config "$UDF_NETWORK_CONFIG"
      --resolution "$RESOLUTION" --ckpt "$CHECKPOINT" --parts "$PARTS")
 [[ "$ALLOW_UNCALIBRATED_NONBODY" == 1 ]] && cmd+=(--allow-uncalibrated-nonbody)
 [[ "$SKIP_CONNECTED_CLEANUP" == 1 ]] && cmd+=(--skip-connected-cleanup)

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Oktopus SDF inference from:
-#   (1) exp/train/manipulation/common/$ADAPTATION_YAML   <- YOU EDIT THIS YAML
-#   (2) exp/train/manipulation/fixed/sdf.yaml             <- fixed SDF settings
-# The builder combines them into sdf/<date>_adapt_<case>_sdf_optimization.yaml.
+#   (1) ADAPTATIONS_YAML   <- YOU EDIT THIS FILE (any filename)
+#   (2) SDF_FIXED_YAML    <- fixed settings (file selected explicitly)
+#   (3) SDF_COMBINED_YAML <- output path (selected explicitly)
 # Separately, SDF_NETWORK_CONFIG points to the TRAINED SDF MODEL config (-c).
 # Run from your repository root: bash test_dc_split.sh
 set -euo pipefail
@@ -10,9 +10,11 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 export PATH="$PATH:/usr/bin"
 
 # ======================== EDIT THESE SETTINGS =========================
-CASE="devil_puffer"
-ADAPTATION_YAML="dec02_adapt_devil_puffer.yaml"  # EXACT file in exp/train/manipulation/common/
-SDF_NETWORK_CONFIG="config/config_grid_b13d3_devil_puffer.yaml"  # trained SDF model (-c)
+ADAPTATIONS_YAML="exp/train/manipulation/common/dec02_adapt_devil_puffer.yaml"
+SDF_FIXED_YAML="exp/train/manipulation/fixed/sdf.yaml"
+SDF_COMBINED_YAML="exp/train/manipulation/sdf/dec02_adapt_devil_puffer_sdf_optimization.yaml"
+SDF_SETTINGS_KEY="dec02_adapt_devil_puffer"   # key inside fixed/sdf.yaml; independent of filenames
+SDF_NETWORK_CONFIG="config/config_grid_b13d3_devil_puffer.yaml"  # trained model (-c)
 
 RESOLUTION=256
 OUT="adapt_devil_puffer_sdf_r256"          # unique SDF output run name
@@ -26,28 +28,16 @@ OUTER_ITERS=5
 INNER_ITERS=3
 # ======================================================================
 
-# IMPORTANT: select the editable adaptation YAML explicitly, rather than
-# silently selecting it from CASE. CASE and the YAML's name must agree.
+# No case matching or filename-derived configuration selection.
 [[ "$DRY_RUN" == 0 || "$DRY_RUN" == 1 ]] || { echo 'DRY_RUN must be 0 or 1' >&2; exit 2; }
 [[ "$EXPECT_FUSED" == 0 || "$EXPECT_FUSED" == 1 ]] || { echo 'EXPECT_FUSED must be 0 or 1' >&2; exit 2; }
 [[ -n "$OUT" && "$OUT" != */* && "$OUT" != '.' && "$OUT" != '..' ]] || {
   echo 'OUT must be a single run name (not a path)' >&2; exit 2;
 }
-[[ "$ADAPTATION_YAML" == *.yaml && "$ADAPTATION_YAML" != */* ]] || {
-  echo 'ADAPTATION_YAML must be a .yaml filename under exp/train/manipulation/common/' >&2; exit 2;
+[[ "$(dirname "$SDF_COMBINED_YAML")" == "exp/train/manipulation/sdf" ]] || {
+  echo 'SDF_COMBINED_YAML must be under exp/train/manipulation/sdf/ for test_dc.py' >&2; exit 2;
 }
-KEY="${ADAPTATION_YAML%.yaml}"  # e.g. dec02_adapt_devil_puffer
-[[ "$KEY" == *_adapt_* ]] || { echo 'ADAPTATION_YAML must follow <date>_adapt_<case>.yaml' >&2; exit 2; }
-CASE_IN_YAML="${KEY#*_adapt_}"
-[[ "$CASE" == "$CASE_IN_YAML" ]] || {
-  echo "CASE '$CASE' does not match ADAPTATION_YAML '$ADAPTATION_YAML' (expected CASE='$CASE_IN_YAML')" >&2
-  exit 2
-}
-
-COMMON_YAML="exp/train/manipulation/common/$ADAPTATION_YAML"
-FIXED_SDF_YAML="exp/train/manipulation/fixed/sdf.yaml"
-SDF_YAML="exp/train/manipulation/sdf/${KEY}_sdf_optimization.yaml"
-for path in "$COMMON_YAML" "$FIXED_SDF_YAML" "tools/build_split_manipulation.py" "$SDF_NETWORK_CONFIG"; do
+for path in "$ADAPTATIONS_YAML" "$SDF_FIXED_YAML" "tools/build_split_manipulation.py" "$SDF_NETWORK_CONFIG"; do
   [[ -f "$path" ]] || { echo "Missing required file: $path" >&2; exit 2; }
 done
 
@@ -71,16 +61,20 @@ if [[ "$DRY_RUN" == 0 && "${SKIP_CLUSTER_ENV:-0}" != 1 ]]; then
 fi
 PYTHON="$(command -v python3)" || { echo 'python3 is unavailable' >&2; exit 2; }
 
-# Assemble SDF inference YAML from the explicitly chosen common YAML + fixed SDF settings.
-info=$("$PYTHON" tools/build_split_manipulation.py --case "$KEY" --stage sdf --print-info)
-IFS='|' read -r BUILT_KEY SHAPE BUILT_FILENAME FP <<< "$info"
-[[ "$BUILT_KEY" == "$KEY" && "$BUILT_FILENAME" == "${KEY}_sdf_optimization.yaml" ]] || {
-  echo 'ERROR: generated YAML does not match ADAPTATION_YAML' >&2; exit 2
+# Explicit paths are the entire contract. No --case and no --stage.
+info=$("$PYTHON" tools/build_split_manipulation.py \
+  --adaptations "$ADAPTATIONS_YAML" \
+  --fixed "$SDF_FIXED_YAML" \
+  --output "$SDF_COMBINED_YAML" \
+  --settings-key "$SDF_SETTINGS_KEY" --print-info)
+IFS='|' read -r BUILT_SOURCE SHAPE BUILT_FILENAME FP <<< "$info"
+[[ "$BUILT_FILENAME" == "$(basename "$SDF_COMBINED_YAML")" && -n "$SHAPE" && -n "$FP" ]] || {
+  echo 'ERROR: combined YAML generator returned unexpected output' >&2; exit 2
 }
-[[ -f "$SDF_YAML" ]] || { echo "Missing assembled SDF YAML: $SDF_YAML" >&2; exit 2; }
+[[ -f "$SDF_COMBINED_YAML" ]] || { echo "Missing combined SDF YAML: $SDF_COMBINED_YAML" >&2; exit 2; }
 
 # Inspect the stage-specific options from the assembled SDF YAML.
-settings=$("$PYTHON" - "$SDF_YAML" "$EXPECT_FUSED" <<'PY'
+settings=$("$PYTHON" - "$SDF_COMBINED_YAML" "$EXPECT_FUSED" <<'PY'
 import sys, yaml
 filename, expect = sys.argv[1:]
 with open(filename, encoding='utf-8') as f:
@@ -94,15 +88,15 @@ PY
 )
 IFS='|' read -r BOUND FAST CROP AFTER FUSED <<< "$settings"
 
-printf '\n[SDF] Editable YAML:       %s\n' "$COMMON_YAML"
-printf '[SDF] Fixed SDF YAML:      %s\n' "$FIXED_SDF_YAML"
-printf '[SDF] Combined YAML (-y):  %s\n' "$SDF_YAML"
+printf '\n[SDF] Editable YAML:       %s\n' "$ADAPTATIONS_YAML"
+printf '[SDF] Fixed SDF YAML:      %s (profile %s)\n' "$SDF_FIXED_YAML" "$SDF_SETTINGS_KEY"
+printf '[SDF] Combined YAML (-y):  %s\n' "$SDF_COMBINED_YAML"
 printf '[SDF] Model config (-c):   %s\n' "$SDF_NETWORK_CONFIG"
 printf '[SDF] Shape: %-19s Output: %s  Resolution: %s\n' "$SHAPE" "$OUT" "$RESOLUTION"
 printf '[SDF] Fingerprint: %s\n' "$FP"
 
 cmd=("$PYTHON" test_dc.py -c "$SDF_NETWORK_CONFIG" -o "$OUT"
-     -s "$SHAPE" -y "${KEY}_sdf_optimization.yaml" -r "$RESOLUTION"
+     -s "$SHAPE" -y "$(basename "$SDF_COMBINED_YAML")" -r "$RESOLUTION"
      -ckpt "$CHECKPOINT" -a sdf_dc
      --dcsdd-repo "$DCSDD_REPO" --dcsdd-methods ours
      --dcsdd-outer-iters "$OUTER_ITERS" --dcsdd-inner-iters "$INNER_ITERS"
