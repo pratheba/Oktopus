@@ -10,17 +10,19 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 export PATH="$PATH:/usr/bin"
 
 # ======================== EDIT THESE SETTINGS =========================
-ADAPTATIONS_YAML="exp/train/manipulation/common/dec02_adapt_devil_puffer.yaml" # SAME as SDF
+CASE="dec02_adapt_devil_puffer"
+ADAPTATIONS_YAML="exp/train/manipulation/common/${CASE}.yaml" # SAME as SDF
 UDF_FIXED_YAML="exp/train/manipulation/fixed/udf.yaml"
-UDF_COMBINED_YAML="exp/train/manipulation/dec02_adapt_devil_puffer_udf_optimization.yaml"
+UDF_COMBINED_YAML="exp/train/manipulation/${CASE}_udf_optimization.yaml"
 UDF_SETTINGS_KEY=""   # empty = defaults only; optionally choose a named case_overrides profile
 UDF_NETWORK_CONFIG="config/config_udf_grid_b13d3_devil_puffer.yaml" # trained UDF model
 
-SDF_RUN="adapt_devil_puffer_sdf_r256"   # the EXACT completed SDF output run
-OUT="adapt_devil_puffer_sdf_r256_udf_direct" # NEW UDF output run
+
 RESOLUTION=128
+SDF_RUN="adapt_devil_puffer_sdf_r128"   # the EXACT completed SDF output run
+OUT="adapt_devil_puffer_sdf_r128_udf_direct" # NEW UDF output run
 CHECKPOINT="final"
-DRY_RUN=1                             # 1 = print command; 0 = run
+DRY_RUN=0                             # 1 = print command; 0 = run
 MODEL_SIZE="4M"
 PARTS="all"
 ALLOW_UNCALIBRATED_NONBODY=1          # required when PARTS=all with 0100 runner
