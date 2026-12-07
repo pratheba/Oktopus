@@ -18,9 +18,9 @@ UDF_SETTINGS_KEY=""   # empty = defaults only; optionally choose a named case_ov
 UDF_NETWORK_CONFIG="config/config_udf_grid_b13d3_devil_puffer.yaml" # trained UDF model
 
 
-RESOLUTION=128
-SDF_RUN="adapt_devil_puffer_sdf_r128"   # the EXACT completed SDF output run
-OUT="adapt_devil_puffer_sdf_r128_udf_direct" # NEW UDF output run
+RESOLUTION=256
+SDF_RUN="adapt_devil_puffer_sdf_r${RESOLUTION}"   # the EXACT completed SDF output run
+OUT="adapt_devil_puffer_sdf_r${RESOLUTION}_udf_direct" # NEW UDF output run
 CHECKPOINT="final"
 DRY_RUN=0                             # 1 = print command; 0 = run
 MODEL_SIZE="4M"
