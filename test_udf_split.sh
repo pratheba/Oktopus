@@ -20,23 +20,13 @@ UDF_NETWORK_CONFIG="config/config_udf_grid_b13d3_devil_puffer.yaml" # trained UD
 
 RESOLUTION=256
 SDF_RUN="adapt_devil_puffer_sdf_r${RESOLUTION}"   # the EXACT completed SDF output run
-OUT="adapt_devil_puffer_sdf_r${RESOLUTION}_udf_mutliband" # NEW UDF output run
+OUT="adapt_devil_puffer_sdf_r${RESOLUTION}_udf_mutliband" # preserve the current output run name
 CHECKPOINT="final"
 DRY_RUN=0                             # 1 = print command; 0 = run
 MODEL_SIZE="4M"
 PARTS="all"
 ALLOW_UNCALIBRATED_NONBODY=1          # required when PARTS=all with 0100 runner
-SKIP_CONNECTED_CLEANUP=0
-
-
-CUT_MODE="multiband_support"
-
-UDF_ONLY_ROOT="inference/4M/devil_puffer_udf_only_r256/devil_23_v1"
-
-# Empty means generate new 0100 consistency data
-REUSE_CONSISTENCY=""
-
-
+SKIP_CONNECTED_CLEANUP=1
 # Optional overrides, so the existing r256 run can be reused without editing
 # the SDF/UDF settings above. Ordinary direct mode is unchanged.
 RESOLUTION="${UDF_RESOLUTION_OVERRIDE:-$RESOLUTION}"
@@ -44,14 +34,21 @@ SDF_RUN="${UDF_SDF_RUN_OVERRIDE:-$SDF_RUN}"
 OUT="${UDF_OUT_OVERRIDE:-$OUT}"
 # Use CUT_MODE=multiband_support to keep exactly the SDF faces supported by
 # the UDF-only mesh + neighborhood growth (as validated at r256).
-CUT_MODE="${CUT_MODE:-direct}"      # direct | multiband_support
-# For r256: inference/4M/devil_puffer_udf_only_r256/devil_23_v1
-UDF_ONLY_ROOT="${UDF_ONLY_ROOT:-}"  # REQUIRED when CUT_MODE=multiband_support
+CUT_MODE="${CUT_MODE:-multiband_support}"  # direct | multiband_support
+# UDF-only run name is inferred from this CASE + chosen RESOLUTION.
+# For devil puffer r256 -> devil_puffer_udf_only_r256.
+UDF_ONLY_RUN="${UDF_ONLY_RUN:-${CASE#*_adapt_}_udf_only_r${RESOLUTION}}"
+UDF_ONLY_ROOT="${UDF_ONLY_ROOT:-}"  # empty = inference/$MODEL_SIZE/$UDF_ONLY_RUN/$SHAPE
+AUTO_UDF_ONLY="${AUTO_UDF_ONLY:-1}" # generate missing UDF-only evidence automatically
 # Optional existing 0100 consistency.npz to skip model rerun in support mode:
 REUSE_CONSISTENCY="${REUSE_CONSISTENCY:-}"
 # ======================================================================
 
 [[ "$DRY_RUN" == 0 || "$DRY_RUN" == 1 ]] || { echo 'DRY_RUN must be 0 or 1' >&2; exit 2; }
+[[ "$AUTO_UDF_ONLY" == 0 || "$AUTO_UDF_ONLY" == 1 ]] || { echo 'AUTO_UDF_ONLY must be 0 or 1' >&2; exit 2; }
+[[ "$CUT_MODE" == direct || "$CUT_MODE" == multiband_support ]] || {
+  echo 'CUT_MODE must be direct or multiband_support' >&2; exit 2;
+}
 [[ "$ALLOW_UNCALIBRATED_NONBODY" == 0 || "$ALLOW_UNCALIBRATED_NONBODY" == 1 ]] || {
   echo 'ALLOW_UNCALIBRATED_NONBODY must be 0 or 1' >&2; exit 2;
 }
@@ -100,6 +97,8 @@ PY
 IFS='|' read -r SHAPE FP <<< "$identity"
 SDF_DIR="inference/$MODEL_SIZE/$SDF_RUN/$SHAPE"
 MANIFEST="$SDF_DIR/root_leaves_ownership.json"
+UDF_ONLY_EXPECTED_ROOT="inference/$MODEL_SIZE/$UDF_ONLY_RUN/$SHAPE"
+UDF_ONLY_ROOT="${UDF_ONLY_ROOT:-$UDF_ONLY_EXPECTED_ROOT}"
 
 # Explicit configuration filenames. Manifest validation is done BEFORE writing UDF YAML.
 builder_cmd=("$PYTHON" tools/build_split_manipulation.py \
@@ -153,12 +152,47 @@ cmd=("$PYTHON" tools/udf_run_direct.py --sdf-run "$SDF_RUN"
 [[ "$ALLOW_UNCALIBRATED_NONBODY" == 1 ]] && cmd+=(--allow-uncalibrated-nonbody)
 [[ "$SKIP_CONNECTED_CLEANUP" == 1 ]] && cmd+=(--skip-connected-cleanup)
 if [[ "$CUT_MODE" == "multiband_support" ]]; then
-  [[ -d "$UDF_ONLY_ROOT" ]] || { echo "Missing UDF-only mesh folder: $UDF_ONLY_ROOT" >&2; exit 2; }
+  # UDF-only extraction uses exactly the split-generated common adaptation YAML
+  # and trained UDF network config, just as the standalone 'test.py -a udf'.
+  # It outputs one <index>_direct_*.ply + 4 nested debug clouds per adaptation.
+  udf_only_cmd=("$PYTHON" test.py -a udf -c "$UDF_NETWORK_CONFIG"
+    -o "$UDF_ONLY_RUN" -s "$SHAPE"
+    -y "$(basename "$UDF_COMBINED_YAML")" -r "$RESOLUTION"
+    -ckpt "$CHECKPOINT")
+  assets_cmd=("$PYTHON" tools/udf_only_assets.py
+    --root "$UDF_ONLY_ROOT" --common-yaml "$ADAPTATIONS_YAML"
+    --combined-yaml "$UDF_COMBINED_YAML" --config "$UDF_NETWORK_CONFIG"
+    --checkpoint "$CHECKPOINT" --resolution "$RESOLUTION" --shape "$SHAPE")
+  [[ -f tools/udf_only_assets.py ]] || { echo 'Missing tools/udf_only_assets.py' >&2; exit 2; }
+  if [[ "$DRY_RUN" == 1 ]]; then
+    printf '[UDF-only] If missing, run:'; printf ' %q' "${udf_only_cmd[@]}"; printf '\n'
+  elif "${assets_cmd[@]:0:2}" check "${assets_cmd[@]:2}"; then
+    echo "[UDF-only] Reusing complete UDF-only evidence: $UDF_ONLY_ROOT"
+  else
+    status=$?
+    if [[ "$status" != 3 ]]; then
+      echo "ERROR: UDF-only evidence exists but is incomplete or from a different configuration." >&2
+      echo "       Use a new UDF_ONLY_RUN; do not overwrite or mix existing runs." >&2
+      exit 2
+    fi
+    [[ "$AUTO_UDF_ONLY" == 1 ]] || {
+      echo 'ERROR: UDF-only assets missing and AUTO_UDF_ONLY=0' >&2; exit 2;
+    }
+    [[ "$UDF_ONLY_ROOT" == "$UDF_ONLY_EXPECTED_ROOT" ]] || {
+      echo "ERROR: Auto-generation writes to $UDF_ONLY_EXPECTED_ROOT; custom UDF_ONLY_ROOT=$UDF_ONLY_ROOT" >&2
+      echo '       Set UDF_ONLY_RUN instead to choose the generated run name.' >&2; exit 2;
+    }
+    [[ ! -e "inference/$MODEL_SIZE/$UDF_ONLY_RUN" ]] || {
+      echo "ERROR: UDF-only run directory already exists but is incomplete: inference/$MODEL_SIZE/$UDF_ONLY_RUN" >&2
+      exit 2
+    }
+    printf '[UDF-only] Generating missing evidence:'; printf ' %q' "${udf_only_cmd[@]}"; printf '\n'
+    "${udf_only_cmd[@]}"
+    "${assets_cmd[@]:0:2}" stamp "${assets_cmd[@]:2}"
+  fi
   cmd+=(--cut-mode multiband_support --udf-only-root "$UDF_ONLY_ROOT"
         --common-yaml "$ADAPTATIONS_YAML" --skip-connected-cleanup)
   [[ -z "$REUSE_CONSISTENCY" ]] || cmd+=(--reuse-consistency "$REUSE_CONSISTENCY")
-elif [[ "$CUT_MODE" != "direct" ]]; then
-  echo "CUT_MODE must be direct or multiband_support" >&2; exit 2
 fi
 
 printf '[UDF] Command:'; printf ' %q' "${cmd[@]}"; printf '\n'
