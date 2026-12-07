@@ -639,9 +639,10 @@ class AgentUDF(AgentBase):
         sampling_depth = int(config.get("udf_sampling_depth", 1))
         subdivide_threshold = config.get("udf_subdivide_threshold", None)
         projection_threshold = config.get("udf_projection_threshold", None)
+        finest_cell_width_cube = 2.0 / float(2 ** max_depth)
         gradient_band_cube = float(
-            cget("nsdudf_gradient_band_cube", 4.0 * (2.0 / (n - 1)))
-        )
+                config.get("nsdudf_gradient_band_cube",4.0 * finest_cell_width_cube,)
+                )
         udf_func, udf_grad_func, eps_u, fd_stats = self._make_dualmesh_oracle(
             raw_world_udf_fn,
             domain_center=domain_center,
