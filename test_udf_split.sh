@@ -27,6 +27,18 @@ MODEL_SIZE="4M"
 PARTS="all"
 ALLOW_UNCALIBRATED_NONBODY=1          # required when PARTS=all with 0100 runner
 SKIP_CONNECTED_CLEANUP=0
+# Optional overrides, so the existing r256 run can be reused without editing
+# the SDF/UDF settings above. Ordinary direct mode is unchanged.
+RESOLUTION="${UDF_RESOLUTION_OVERRIDE:-$RESOLUTION}"
+SDF_RUN="${UDF_SDF_RUN_OVERRIDE:-$SDF_RUN}"
+OUT="${UDF_OUT_OVERRIDE:-$OUT}"
+# Use CUT_MODE=multiband_support to keep exactly the SDF faces supported by
+# the UDF-only mesh + neighborhood growth (as validated at r256).
+CUT_MODE="${CUT_MODE:-direct}"      # direct | multiband_support
+# For r256: inference/4M/devil_puffer_udf_only_r256/devil_23_v1
+UDF_ONLY_ROOT="${UDF_ONLY_ROOT:-}"  # REQUIRED when CUT_MODE=multiband_support
+# Optional existing 0100 consistency.npz to skip model rerun in support mode:
+REUSE_CONSISTENCY="${REUSE_CONSISTENCY:-}"
 # ======================================================================
 
 [[ "$DRY_RUN" == 0 || "$DRY_RUN" == 1 ]] || { echo 'DRY_RUN must be 0 or 1' >&2; exit 2; }
@@ -130,6 +142,14 @@ cmd=("$PYTHON" tools/udf_run_direct.py --sdf-run "$SDF_RUN"
      --resolution "$RESOLUTION" --ckpt "$CHECKPOINT" --parts "$PARTS")
 [[ "$ALLOW_UNCALIBRATED_NONBODY" == 1 ]] && cmd+=(--allow-uncalibrated-nonbody)
 [[ "$SKIP_CONNECTED_CLEANUP" == 1 ]] && cmd+=(--skip-connected-cleanup)
+if [[ "$CUT_MODE" == "multiband_support" ]]; then
+  [[ -d "$UDF_ONLY_ROOT" ]] || { echo "Missing UDF-only mesh folder: $UDF_ONLY_ROOT" >&2; exit 2; }
+  cmd+=(--cut-mode multiband_support --udf-only-root "$UDF_ONLY_ROOT"
+        --common-yaml "$ADAPTATIONS_YAML" --skip-connected-cleanup)
+  [[ -z "$REUSE_CONSISTENCY" ]] || cmd+=(--reuse-consistency "$REUSE_CONSISTENCY")
+elif [[ "$CUT_MODE" != "direct" ]]; then
+  echo "CUT_MODE must be direct or multiband_support" >&2; exit 2
+fi
 
 printf '[UDF] Command:'; printf ' %q' "${cmd[@]}"; printf '\n'
 if [[ "$DRY_RUN" == 1 ]]; then
