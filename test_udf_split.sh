@@ -1,76 +1,141 @@
 #!/usr/bin/env bash
-# Run from the Oktopus repo root: bash test_udf_split.sh
-# Generates full UDF config from the *same* editable common adaptation YAML.
+# Oktopus direct UDF cutting from:
+#   (1) exp/train/manipulation/common/$ADAPTATION_YAML   <- SAME editable file as SDF
+#   (2) exp/train/manipulation/fixed/udf.yaml             <- fixed UDF settings
+# The builder combines them into <date>_adapt_<case>_udf_optimization.yaml.
+# Separately, UDF_NETWORK_CONFIG points to the TRAINED UDF MODEL config.
+# Run from your repository root: bash test_udf_split.sh
 set -euo pipefail
-export PATH="$PATH:/usr/bin"
 cd "$(dirname "${BASH_SOURCE[0]}")"
+export PATH="$PATH:/usr/bin"
 
-# ====================== EDIT THESE SETTINGS ===========================
-CASE="devil_puffer"                 # e.g. biped_puffer | trex1_dress2_v2 | armadillo_boots
-SDF_RUN="adapt_devil_puffer_sdf_r256"  # EXACT successful SDF run name
-OUT="adapt_devil_puffer_sdf_r256_udf_direct"
+# ======================== EDIT THESE SETTINGS =========================
+CASE="devil_puffer"
+ADAPTATION_YAML="dec02_adapt_devil_puffer.yaml"  # SAME file selected in test_dc_split.sh
+UDF_NETWORK_CONFIG="config/config_udf_grid_b13d3_devil_puffer.yaml" # trained UDF model
+
+SDF_RUN="adapt_devil_puffer_sdf_r256"   # the EXACT completed SDF output run
+OUT="adapt_devil_puffer_sdf_r256_udf_direct" # NEW UDF output run
 RESOLUTION=128
 CHECKPOINT="final"
-DRY_RUN=1
-
-# Leave blank for conventional config/config_udf_grid_b13d3_<CASE>.yaml.
-UDF_MODEL=""  # auto for devil_puffer; set explicitly if model config has a different filename
+DRY_RUN=1                             # 1 = print command; 0 = run
 MODEL_SIZE="4M"
 PARTS="all"
-ALLOW_UNCALIBRATED_NONBODY=1
+ALLOW_UNCALIBRATED_NONBODY=1          # required when PARTS=all with 0100 runner
 SKIP_CONNECTED_CLEANUP=0
 # ======================================================================
 
-if [[ "${SKIP_CLUSTER_ENV:-0}" != 1 ]]; then
-  if ! type module &>/dev/null; then
-    [[ -f /etc/profile.d/modules.sh ]] && source /etc/profile.d/modules.sh
+[[ "$DRY_RUN" == 0 || "$DRY_RUN" == 1 ]] || { echo 'DRY_RUN must be 0 or 1' >&2; exit 2; }
+[[ "$ALLOW_UNCALIBRATED_NONBODY" == 0 || "$ALLOW_UNCALIBRATED_NONBODY" == 1 ]] || {
+  echo 'ALLOW_UNCALIBRATED_NONBODY must be 0 or 1' >&2; exit 2;
+}
+for run in "$SDF_RUN" "$OUT"; do
+  [[ -n "$run" && "$run" != */* && "$run" != '.' && "$run" != '..' ]] || {
+    echo 'SDF_RUN and OUT must be single run names' >&2; exit 2;
+  }
+done
+[[ "$OUT" != "$SDF_RUN" ]] || { echo 'OUT and SDF_RUN must differ' >&2; exit 2; }
+[[ "$ADAPTATION_YAML" == *.yaml && "$ADAPTATION_YAML" != */* ]] || {
+  echo 'ADAPTATION_YAML must be a .yaml filename under exp/train/manipulation/common/' >&2; exit 2;
+}
+KEY="${ADAPTATION_YAML%.yaml}"
+[[ "$KEY" == *_adapt_* ]] || { echo 'ADAPTATION_YAML must follow <date>_adapt_<case>.yaml' >&2; exit 2; }
+CASE_IN_YAML="${KEY#*_adapt_}"
+[[ "$CASE" == "$CASE_IN_YAML" ]] || {
+  echo "CASE '$CASE' does not match ADAPTATION_YAML '$ADAPTATION_YAML' (expected CASE='$CASE_IN_YAML')" >&2
+  exit 2
+}
+
+COMMON_YAML="exp/train/manipulation/common/$ADAPTATION_YAML"
+FIXED_UDF_YAML="exp/train/manipulation/fixed/udf.yaml"
+UDF_YAML="exp/train/manipulation/${KEY}_udf_optimization.yaml"
+for path in "$COMMON_YAML" "$FIXED_UDF_YAML" "tools/build_split_manipulation.py" "tools/udf_run_direct.py" "$UDF_NETWORK_CONFIG"; do
+  [[ -f "$path" ]] || { echo "Missing required file: $path" >&2; exit 2; }
+done
+
+if [[ "$DRY_RUN" == 0 && "${SKIP_CLUSTER_ENV:-0}" != 1 ]]; then
+  if ! type module &>/dev/null && [[ -f /etc/profile.d/modules.sh ]]; then
+    source /etc/profile.d/modules.sh
   fi
   if type module &>/dev/null; then
     module load cuda/12.4
     module load gcc/9
   else
-    echo "WARNING: 'module' unavailable. Continuing with existing environment." >&2
+    echo "WARNING: 'module' is unavailable; using current environment." >&2
   fi
-  source /home/pselvaraju/miniforge3/etc/profile.d/conda.sh
-  conda activate oktopus
+  if [[ "${CONDA_DEFAULT_ENV:-}" != oktopus ]]; then
+    CONDA_SH="/home/pselvaraju/miniforge3/etc/profile.d/conda.sh"
+    [[ -f "$CONDA_SH" ]] || { echo "Conda initialization not found: $CONDA_SH" >&2; exit 2; }
+    source "$CONDA_SH"
+    conda activate oktopus
+  fi
 fi
+PYTHON="$(command -v python3)" || { echo 'python3 is unavailable' >&2; exit 2; }
 
-case "$CASE" in
-  trex1_dress2_v2) MODEL_DEFAULT="config/config_udf_grid_b13d3_trex1_dress2_v2.yaml" ;;
-  devil_puffer) MODEL_DEFAULT="config/config_udf_grid_b13d3_devil_puffer.yaml" ;;
-  *) MODEL_DEFAULT="config/config_udf_grid_b13d3_${CASE}.yaml" ;;
-esac
-MODEL="${UDF_MODEL:-$MODEL_DEFAULT}"
-
-# Discover shape from editable common YAML before validating against saved SDF.
-info=$(python3 tools/build_split_manipulation.py --case "$CASE" --stage udf --print-info) || exit 2
-IFS='|' read -r KEY SHAPE YAML FP <<< "$info"
+# Use exactly the common YAML named above, then validate against saved SDF manifest.
+identity=$("$PYTHON" - "$COMMON_YAML" <<'PY'
+import sys
+from pathlib import Path
+from tools.build_split_manipulation import load_yaml, check_common
+shape, parts, fp = check_common(load_yaml(Path(sys.argv[1])))
+print(f'{shape}|{fp}')
+PY
+)
+IFS='|' read -r SHAPE FP <<< "$identity"
 SDF_DIR="inference/$MODEL_SIZE/$SDF_RUN/$SHAPE"
 MANIFEST="$SDF_DIR/root_leaves_ownership.json"
 
 if [[ -f "$MANIFEST" ]]; then
-  # This is the critical guard: refuse an old SDF run with different adaptations.
-  python3 tools/build_split_manipulation.py --case "$CASE" --stage udf --manifest "$MANIFEST" >/dev/null
+  info=$("$PYTHON" tools/build_split_manipulation.py \
+    --case "$KEY" --stage udf --manifest "$MANIFEST" --print-info)
 elif [[ "$DRY_RUN" == 1 ]]; then
-  echo "WARNING: manifest absent in dry-run; real UDF requires: $MANIFEST" >&2
+  echo "WARNING: No saved SDF manifest for dry-run: $MANIFEST" >&2
+  info=$("$PYTHON" tools/build_split_manipulation.py \
+    --case "$KEY" --stage udf --print-info)
 else
-  echo "ERROR: SDF ownership manifest missing: $MANIFEST" >&2; exit 2
+  echo "ERROR: SDF manifest missing: $MANIFEST" >&2
+  exit 2
+fi
+IFS='|' read -r BUILT_KEY BUILT_SHAPE BUILT_FILENAME BUILT_FP <<< "$info"
+[[ "$BUILT_KEY" == "$KEY" && "$BUILT_SHAPE" == "$SHAPE" && "$BUILT_FP" == "$FP" && \
+   "$BUILT_FILENAME" == "${KEY}_udf_optimization.yaml" ]] || {
+  echo 'ERROR: generated UDF YAML does not match the selected adaptation YAML' >&2; exit 2
+}
+[[ -f "$UDF_YAML" ]] || { echo "Missing assembled UDF YAML: $UDF_YAML" >&2; exit 2; }
+
+if [[ "$DRY_RUN" == 0 ]]; then
+  [[ -s "$SDF_DIR/riggable_fused_sdf_exterior.ply" ]] || {
+    echo "Missing fused SDF mesh: $SDF_DIR/riggable_fused_sdf_exterior.ply" >&2; exit 2
+  }
+  [[ -d "$SDF_DIR/riggable_parts" ]] || {
+    echo "Missing SDF riggable_parts: $SDF_DIR/riggable_parts" >&2; exit 2
+  }
+  [[ ! -e "inference/$MODEL_SIZE/$OUT/$SHAPE" ]] || {
+    echo "UDF output already exists: $OUT (choose a new OUT)" >&2; exit 2
+  }
 fi
 
-if [[ "$DRY_RUN" != 1 ]]; then
-  [[ -f "$MODEL" ]] || { echo "Missing trained UDF model config: $MODEL" >&2; exit 2; }
-  [[ -s "$SDF_DIR/riggable_fused_sdf_exterior.ply" ]] || { echo "Missing SDF fused mesh" >&2; exit 2; }
-  [[ -d "$SDF_DIR/riggable_parts" ]] || { echo "Missing SDF riggable_parts/" >&2; exit 2; }
+printf '\n[UDF] Editable YAML:        %s\n' "$COMMON_YAML"
+printf '[UDF] Fixed UDF YAML:       %s\n' "$FIXED_UDF_YAML"
+printf '[UDF] Combined YAML:        %s\n' "$UDF_YAML"
+printf '[UDF] Model config:         %s\n' "$UDF_NETWORK_CONFIG"
+printf '[UDF] SDF source run:       %s\n' "$SDF_DIR"
+printf '[UDF] Output: %-19s Resolution: %s\n' "$OUT" "$RESOLUTION"
+printf '[UDF] Fingerprint: %s\n' "$FP"
+if [[ -f "$MANIFEST" ]]; then
+  echo '[UDF] Saved SDF fingerprint / ownership: MATCH'
 fi
 
-echo "[UDF] case=$KEY shape=$SHAPE sdf_run=$SDF_RUN output=$OUT"
-echo "[UDF] yaml=exp/train/manipulation/$YAML model=$MODEL fingerprint=$FP"
-cmd=(python3 tools/udf_run_direct.py --sdf-run "$SDF_RUN"
+cmd=("$PYTHON" tools/udf_run_direct.py --sdf-run "$SDF_RUN"
      --out "$OUT" --shape "$SHAPE" --model-size "$MODEL_SIZE"
-     --yaml "$YAML" --config "$MODEL" --resolution "$RESOLUTION"
-     --ckpt "$CHECKPOINT" --parts "$PARTS")
+     --yaml "${KEY}_udf_optimization.yaml" --config "$UDF_NETWORK_CONFIG"
+     --resolution "$RESOLUTION" --ckpt "$CHECKPOINT" --parts "$PARTS")
 [[ "$ALLOW_UNCALIBRATED_NONBODY" == 1 ]] && cmd+=(--allow-uncalibrated-nonbody)
 [[ "$SKIP_CONNECTED_CLEANUP" == 1 ]] && cmd+=(--skip-connected-cleanup)
-printf ' %q' "${cmd[@]}"; printf '\n'
-[[ "$DRY_RUN" == 1 ]] && exit 0
+
+printf '[UDF] Command:'; printf ' %q' "${cmd[@]}"; printf '\n'
+if [[ "$DRY_RUN" == 1 ]]; then
+  echo '[UDF] DRY_RUN=1; model inference was not started.'
+  exit 0
+fi
 "${cmd[@]}"

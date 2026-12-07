@@ -1,22 +1,24 @@
 #!/usr/bin/env bash
-# Run from the Oktopus repo root: bash test_dc_split.sh
-# Generates a full SDF config from common/<pair>.yaml + fixed/sdf.yaml,
-# then calls the same test_dc.py command as your supplied test_dc_devil_puffer.sh.
+# Oktopus SDF inference from:
+#   (1) exp/train/manipulation/common/$ADAPTATION_YAML   <- YOU EDIT THIS YAML
+#   (2) exp/train/manipulation/fixed/sdf.yaml             <- fixed SDF settings
+# The builder combines them into sdf/<date>_adapt_<case>_sdf_optimization.yaml.
+# Separately, SDF_NETWORK_CONFIG points to the TRAINED SDF MODEL config (-c).
+# Run from your repository root: bash test_dc_split.sh
 set -euo pipefail
-export PATH="$PATH:/usr/bin"
 cd "$(dirname "${BASH_SOURCE[0]}")"
+export PATH="$PATH:/usr/bin"
 
-# ====================== EDIT THESE SETTINGS ===========================
-CASE="devil_puffer"                 # e.g. biped_puffer | trex1_dress2_v2 | armadillo_boots
+# ======================== EDIT THESE SETTINGS =========================
+CASE="devil_puffer"
+ADAPTATION_YAML="dec02_adapt_devil_puffer.yaml"  # EXACT file in exp/train/manipulation/common/
+SDF_NETWORK_CONFIG="config/config_grid_b13d3_devil_puffer.yaml"  # trained SDF model (-c)
+
 RESOLUTION=256
-OUT="adapt_devil_puffer_sdf_r256"
+OUT="adapt_devil_puffer_sdf_r256"          # unique SDF output run name
 CHECKPOINT="final"
-DRY_RUN=1                          # 1 = print only; 0 = run inference
-EXPECT_FUSED=1                     # UDF direct cutting needs true fused SDF exterior
-
-# Leave blank for conventional config/config_grid_b13d3_<CASE>.yaml.
-# Specify an explicit path when your model uses a different training-config name.
-SDF_MODEL=""  # auto for devil_puffer; set explicitly if model config has a different filename
+DRY_RUN=1                                # 1 = print command; 0 = run
+EXPECT_FUSED=1                           # 1 = require fused exterior for direct UDF
 
 DCSDD_REPO="third_party/dcsdd"
 SCRATCH_DIR="logs"
@@ -24,55 +26,84 @@ OUTER_ITERS=5
 INNER_ITERS=3
 # ======================================================================
 
-# Skip module/conda init in an already activated environment (or when testing locally):
-if [[ "${SKIP_CLUSTER_ENV:-0}" != 1 ]]; then
-  if ! type module &>/dev/null; then
-    [[ -f /etc/profile.d/modules.sh ]] && source /etc/profile.d/modules.sh
+# IMPORTANT: select the editable adaptation YAML explicitly, rather than
+# silently selecting it from CASE. CASE and the YAML's name must agree.
+[[ "$DRY_RUN" == 0 || "$DRY_RUN" == 1 ]] || { echo 'DRY_RUN must be 0 or 1' >&2; exit 2; }
+[[ "$EXPECT_FUSED" == 0 || "$EXPECT_FUSED" == 1 ]] || { echo 'EXPECT_FUSED must be 0 or 1' >&2; exit 2; }
+[[ -n "$OUT" && "$OUT" != */* && "$OUT" != '.' && "$OUT" != '..' ]] || {
+  echo 'OUT must be a single run name (not a path)' >&2; exit 2;
+}
+[[ "$ADAPTATION_YAML" == *.yaml && "$ADAPTATION_YAML" != */* ]] || {
+  echo 'ADAPTATION_YAML must be a .yaml filename under exp/train/manipulation/common/' >&2; exit 2;
+}
+KEY="${ADAPTATION_YAML%.yaml}"  # e.g. dec02_adapt_devil_puffer
+[[ "$KEY" == *_adapt_* ]] || { echo 'ADAPTATION_YAML must follow <date>_adapt_<case>.yaml' >&2; exit 2; }
+CASE_IN_YAML="${KEY#*_adapt_}"
+[[ "$CASE" == "$CASE_IN_YAML" ]] || {
+  echo "CASE '$CASE' does not match ADAPTATION_YAML '$ADAPTATION_YAML' (expected CASE='$CASE_IN_YAML')" >&2
+  exit 2
+}
+
+COMMON_YAML="exp/train/manipulation/common/$ADAPTATION_YAML"
+FIXED_SDF_YAML="exp/train/manipulation/fixed/sdf.yaml"
+SDF_YAML="exp/train/manipulation/sdf/${KEY}_sdf_optimization.yaml"
+for path in "$COMMON_YAML" "$FIXED_SDF_YAML" "tools/build_split_manipulation.py" "$SDF_NETWORK_CONFIG"; do
+  [[ -f "$path" ]] || { echo "Missing required file: $path" >&2; exit 2; }
+done
+
+# For actual GPU runs, initialize the same cluster environment as your original script.
+if [[ "$DRY_RUN" == 0 && "${SKIP_CLUSTER_ENV:-0}" != 1 ]]; then
+  if ! type module &>/dev/null && [[ -f /etc/profile.d/modules.sh ]]; then
+    source /etc/profile.d/modules.sh
   fi
   if type module &>/dev/null; then
     module load cuda/12.4
     module load gcc/9
   else
-    echo "WARNING: 'module' unavailable. Continuing with existing environment." >&2
+    echo "WARNING: 'module' is unavailable; using current environment." >&2
   fi
-  source /home/pselvaraju/miniforge3/etc/profile.d/conda.sh
-  conda activate oktopus
+  if [[ "${CONDA_DEFAULT_ENV:-}" != oktopus ]]; then
+    CONDA_SH="/home/pselvaraju/miniforge3/etc/profile.d/conda.sh"
+    [[ -f "$CONDA_SH" ]] || { echo "Conda initialization not found: $CONDA_SH" >&2; exit 2; }
+    source "$CONDA_SH"
+    conda activate oktopus
+  fi
 fi
+PYTHON="$(command -v python3)" || { echo 'python3 is unavailable' >&2; exit 2; }
 
-case "$CASE" in
-  trex1_dress2_v2) MODEL_DEFAULT="config/config_grid_b13d3_trex1_dress2_v2.yaml" ;;
-  devil_puffer) MODEL_DEFAULT="config/config_grid_b13d3_devil_puffer.yaml" ;;
-  *) MODEL_DEFAULT="config/config_grid_b13d3_${CASE}.yaml" ;;
-esac
-MODEL="${SDF_MODEL:-$MODEL_DEFAULT}"
+# Assemble SDF inference YAML from the explicitly chosen common YAML + fixed SDF settings.
+info=$("$PYTHON" tools/build_split_manipulation.py --case "$KEY" --stage sdf --print-info)
+IFS='|' read -r BUILT_KEY SHAPE BUILT_FILENAME FP <<< "$info"
+[[ "$BUILT_KEY" == "$KEY" && "$BUILT_FILENAME" == "${KEY}_sdf_optimization.yaml" ]] || {
+  echo 'ERROR: generated YAML does not match ADAPTATION_YAML' >&2; exit 2
+}
+[[ -f "$SDF_YAML" ]] || { echo "Missing assembled SDF YAML: $SDF_YAML" >&2; exit 2; }
 
-# This creates exactly exp/train/manipulation/sdf/<date>_adapt_..._sdf_optimization.yaml
-info=$(python3 tools/build_split_manipulation.py --case "$CASE" --stage sdf --print-info) || exit 2
-IFS='|' read -r KEY SHAPE YAML FP <<< "$info"
-YAML_PATH="exp/train/manipulation/sdf/$YAML"
-
-if [[ "$DRY_RUN" != 1 ]]; then
-  [[ -f "$MODEL" ]] || { echo "Missing trained SDF model config: $MODEL" >&2; exit 2; }
-  [[ -d "$DCSDD_REPO" ]] || { echo "Missing DCSDD repo: $DCSDD_REPO" >&2; exit 2; }
-fi
-
-# Read flags from the *generated* complete SDF YAML, never from fixed files directly.
-settings=$(python3 - "$YAML_PATH" "$EXPECT_FUSED" <<'PY'
+# Inspect the stage-specific options from the assembled SDF YAML.
+settings=$("$PYTHON" - "$SDF_YAML" "$EXPECT_FUSED" <<'PY'
 import sys, yaml
-p, require=sys.argv[1:]
-d=yaml.safe_load(open(p))
-if require == '1' and d.get('sdf_fused_exterior_0087') is not True:
-    raise SystemExit('ERROR: EXPECT_FUSED=1 but this SDF case lacks sdf_fused_exterior_0087: true')
-keys=('dcsdd_bounded_filtering','dcsdd_fast_bbox_marking','dcsdd_crop_grid','sdf_localize_after_gate','sdf_fused_exterior_0087')
-print('|'.join('true' if d.get(k,False) else 'false' for k in keys))
+filename, expect = sys.argv[1:]
+with open(filename, encoding='utf-8') as f:
+    data = yaml.safe_load(f)
+if expect == '1' and data.get('sdf_fused_exterior_0087') is not True:
+    raise SystemExit('ERROR: EXPECT_FUSED=1 requires sdf_fused_exterior_0087: true in fixed SDF settings')
+keys = ('dcsdd_bounded_filtering', 'dcsdd_fast_bbox_marking',
+        'dcsdd_crop_grid', 'sdf_localize_after_gate', 'sdf_fused_exterior_0087')
+print('|'.join('true' if data.get(key, False) else 'false' for key in keys))
 PY
-) || exit 2
+)
 IFS='|' read -r BOUND FAST CROP AFTER FUSED <<< "$settings"
 
-echo "[SDF] case=$KEY shape=$SHAPE output=$OUT res=$RESOLUTION"
-echo "[SDF] yaml=$YAML_PATH model=$MODEL fingerprint=$FP"
-cmd=(python3 test_dc.py -c "$MODEL" -o "$OUT" -s "$SHAPE" -y "$YAML"
-     -r "$RESOLUTION" -ckpt "$CHECKPOINT" -a sdf_dc
+printf '\n[SDF] Editable YAML:       %s\n' "$COMMON_YAML"
+printf '[SDF] Fixed SDF YAML:      %s\n' "$FIXED_SDF_YAML"
+printf '[SDF] Combined YAML (-y):  %s\n' "$SDF_YAML"
+printf '[SDF] Model config (-c):   %s\n' "$SDF_NETWORK_CONFIG"
+printf '[SDF] Shape: %-19s Output: %s  Resolution: %s\n' "$SHAPE" "$OUT" "$RESOLUTION"
+printf '[SDF] Fingerprint: %s\n' "$FP"
+
+cmd=("$PYTHON" test_dc.py -c "$SDF_NETWORK_CONFIG" -o "$OUT"
+     -s "$SHAPE" -y "${KEY}_sdf_optimization.yaml" -r "$RESOLUTION"
+     -ckpt "$CHECKPOINT" -a sdf_dc
      --dcsdd-repo "$DCSDD_REPO" --dcsdd-methods ours
      --dcsdd-outer-iters "$OUTER_ITERS" --dcsdd-inner-iters "$INNER_ITERS"
      --dcsdd-mu 0.5 --dcsdd-dc-weight 0.4 --dcsdd-verbose
@@ -82,17 +113,26 @@ cmd=(python3 test_dc.py -c "$MODEL" -o "$OUT" -s "$SHAPE" -y "$YAML"
 [[ "$FAST" == true ]] && cmd+=(--dcsdd-fast-bbox-marking)
 [[ "$CROP" == true ]] && cmd+=(--dcsdd-crop-grid)
 [[ "$AFTER" == true ]] && cmd+=(--sdf-localize-after-gate)
-printf ' %q' "${cmd[@]}"; printf '\n'
-[[ "$DRY_RUN" == 1 ]] && exit 0
+
+printf '[SDF] Command:'; printf ' %q' "${cmd[@]}"; printf '\n'
+if [[ "$DRY_RUN" == 1 ]]; then
+  echo '[SDF] DRY_RUN=1; model inference was not started.'
+  exit 0
+fi
+[[ -d "$DCSDD_REPO" ]] || { echo "DCSDD repo missing: $DCSDD_REPO" >&2; exit 2; }
+mkdir -p "$SCRATCH_DIR"
 "${cmd[@]}"
 
 if [[ "$FUSED" == true ]]; then
   base="inference/4M/$OUT/$SHAPE"
   [[ -s "$base/riggable_fused_sdf_exterior.ply" ]] || {
-    echo "Missing fused exterior: $base/riggable_fused_sdf_exterior.ply" >&2; exit 3;
+    echo "Fused SDF mesh missing: $base/riggable_fused_sdf_exterior.ply" >&2; exit 3;
   }
   [[ -s "$base/root_leaves_ownership.json" ]] || {
-    echo "Missing ownership manifest: $base/root_leaves_ownership.json" >&2; exit 3;
+    echo "Ownership manifest missing: $base/root_leaves_ownership.json" >&2; exit 3;
   }
-  echo "[SDF SUCCESS] fused exterior and ownership manifest present"
+  [[ -d "$base/riggable_parts" ]] || {
+    echo "Riggable parts missing: $base/riggable_parts" >&2; exit 3;
+  }
+  echo "[SDF SUCCESS] Fused output: $base"
 fi
