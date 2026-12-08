@@ -56,9 +56,24 @@ def safe_name(value: Any) -> str:
     )
 
 
-def resolve_item_path(path_spec: str, item_path: str | Path, item_name: str) -> Path:
-    item_path = Path(item_path)
-    formatted = str(path_spec).format(item_path=str(item_path), name=item_name)
+def resolve_item_path(
+    path_spec: str,
+    item_path: str | Path,
+    item_name: str,
+    *,
+    dataset_root: str | Path | None = None,
+) -> Path:
+    item_path = Path(item_path).resolve()
+    dataset_root = (
+        Path(dataset_root).resolve()
+        if dataset_root is not None
+        else item_path.parent.parent
+    )
+    formatted = str(path_spec).format(
+        item_path=str(item_path),
+        name=item_name,
+        dataset_root=str(dataset_root),
+    )
     path = Path(formatted).expanduser()
     if not path.is_absolute():
         path = item_path / path
@@ -128,6 +143,7 @@ def prepare_open_meshes(
     base_parts_dir_spec: str,
     full_part_pattern: str,
     base_part_pattern: str,
+    dataset_root: str | Path | None = None,
 ) -> tuple[OpenMeshAsset, OpenMeshAsset,
            dict[str, OpenMeshAsset], dict[str, OpenMeshAsset]]:
     """
@@ -138,10 +154,10 @@ def prepare_open_meshes(
     """
     item_path = Path(item_path)
 
-    global_full_source = resolve_item_path(global_full_mesh_spec, item_path, item_name)
-    global_base_source = resolve_item_path(global_base_mesh_spec, item_path, item_name)
-    full_parts_dir = resolve_item_path(full_parts_dir_spec, item_path, item_name)
-    base_parts_dir = resolve_item_path(base_parts_dir_spec, item_path, item_name)
+    global_full_source = resolve_item_path(global_full_mesh_spec, item_path, item_name, dataset_root=dataset_root)
+    global_base_source = resolve_item_path(global_base_mesh_spec, item_path, item_name, dataset_root=dataset_root)
+    full_parts_dir = resolve_item_path(full_parts_dir_spec, item_path, item_name, dataset_root=dataset_root)
+    base_parts_dir = resolve_item_path(base_parts_dir_spec, item_path, item_name, dataset_root=dataset_root)
 
     global_full_asset = open_mesh_asset(global_full_source)
     global_base_asset = open_mesh_asset(global_base_source)

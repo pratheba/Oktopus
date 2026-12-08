@@ -56,6 +56,8 @@ def resolve_item_path(
     item_path: str | Path,
     dir_path: str | Path,
     item_name: str,
+    *,
+    dataset_root: str | Path | None = None,
 ) -> Path:
     """
     Resolve a CLI path option.
@@ -69,14 +71,23 @@ def resolve_item_path(
 
       formatted:
           {item_path}/parts/full
-          /shared/{name}/parts/full
+          {dataset_root}/mesh/{name}/mesh.ply
+          {dataset_root}/parts/{name}/closed_sdf_meshes
     """
-    item_path = Path(item_path)
+    item_path = Path(item_path).resolve()
+    # root_path is Pack3MDataset/SDF (or Pack3MDataset/UDF); the model
+    # lives one level below it. Explicit dataset_root also supports custom roots.
+    dataset_root = (
+        Path(dataset_root).resolve()
+        if dataset_root is not None
+        else item_path.parent.parent
+    )
 
     formatted = str(path_spec).format(
         item_path=str(item_path),
         dir_path=str(dir_path),
         name=item_name,
+        dataset_root=str(dataset_root),
     )
     path = Path(formatted).expanduser()
 
@@ -525,12 +536,19 @@ def prepare_existing_closed_meshes(
     full_parts_dir_spec: str, base_parts_dir_spec: str,
     full_part_pattern: str, base_part_pattern: str,
     closed_mesh_dir_spec: str,
+    dataset_root: str | Path | None = None,
 ):
     """Read only: use preclosed per-part SDF oracles without generating caps."""
     item_path = Path(item_path)
-    closed_root = resolve_item_path(closed_mesh_dir_spec, item_path, item_name)
-    src_global_full = resolve_item_path(global_full_mesh_spec, item_path, item_name)
-    src_global_base = resolve_item_path(global_base_mesh_spec, item_path, item_name)
+    closed_root = resolve_item_path(
+        closed_mesh_dir_spec, item_path, 'parts', item_name,
+        dataset_root=dataset_root)
+    src_global_full = resolve_item_path(
+        global_full_mesh_spec, item_path, 'mesh', item_name,
+        dataset_root=dataset_root)
+    src_global_base = resolve_item_path(
+        global_base_mesh_spec, item_path, 'mesh', item_name,
+        dataset_root=dataset_root)
     # The global source is often already watertight. Prefer existing cached
     # global copies, but do not require them or create new ones.
     def global_asset(source, name):
@@ -540,8 +558,12 @@ def prepare_existing_closed_meshes(
         )
     global_full = global_asset(src_global_full, 'mesh_full_closed.ply')
     global_base = global_asset(src_global_base, 'mesh_base_closed.ply')
-    full_dir = resolve_item_path(full_parts_dir_spec, item_path, item_name)
-    base_dir = resolve_item_path(base_parts_dir_spec, item_path, item_name)
+    full_dir = resolve_item_path(
+        full_parts_dir_spec, item_path, 'parts', item_name,
+        dataset_root=dataset_root)
+    base_dir = resolve_item_path(
+        base_parts_dir_spec, item_path, 'parts', item_name,
+        dataset_root=dataset_root)
     full_assets = {}
     base_assets = {}
     for curve_id, curve in enumerate(handle.curves):
@@ -577,6 +599,7 @@ def prepare_closed_meshes(
     base_part_pattern: str,
     closed_mesh_dir_spec: str,
     reclose: bool = False,
+    dataset_root: str | Path | None = None,
 ) -> tuple[
     ClosedMeshAsset,
     ClosedMeshAsset,
@@ -597,30 +620,35 @@ def prepare_closed_meshes(
         item_path,
         'mesh',
         item_name,
+        dataset_root=dataset_root,
     )
     global_base_source = resolve_item_path(
         global_base_mesh_spec,
         item_path,
         'mesh',
         item_name,
+        dataset_root=dataset_root,
     )
     full_parts_dir = resolve_item_path(
         full_parts_dir_spec,
         item_path,
         'parts',
         item_name,
+        dataset_root=dataset_root,
     )
     base_parts_dir = resolve_item_path(
         base_parts_dir_spec,
         item_path,
         'parts',
         item_name,
+        dataset_root=dataset_root,
     )
     closed_root = resolve_item_path(
         closed_mesh_dir_spec,
         item_path,
         'parts',
         item_name,
+        dataset_root=dataset_root,
     )
 
     global_full_asset = close_mesh_cached(

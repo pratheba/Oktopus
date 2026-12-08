@@ -857,8 +857,28 @@ def get_full_base_residual_samples(
     )
 
 
+def resolve_model_list(root_path, data_path, dataset_root):
+    """Model list may live beside SDF/UDF outputs or at dataset root."""
+    requested = Path(data_path).expanduser()
+    if requested.is_absolute():
+        candidates = [requested]
+    else:
+        candidates = [Path(root_path) / requested,
+                      Path(dataset_root) / requested,
+                      requested]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate.resolve()
+    raise FileNotFoundError(
+        f"Model list {data_path!r} missing. Tried: "
+        + ", ".join(str(p) for p in candidates)
+    )
+
+
 def ngc_dataset(arg):
-    root_path = arg['root_path']
+    root_path = Path(arg['root_path']).resolve()
+    # -r points to <dataset_root>/SDF or <dataset_root>/UDF.
+    dataset_root = Path(arg.get('dataset_root') or root_path.parent).resolve()
     data_path = arg['data_path']
     file_name = arg['file_name']
     n_surface_samples = arg['n_surface_samples']
@@ -881,8 +901,9 @@ def ngc_dataset(arg):
             udf_truncation = None
     udf_surface_tolerance = float(arg.get('udf_surface_tolerance', 1.0e-6))
 
-    # items = os.listdir(root_path)
-    items = np.atleast_1d(np.loadtxt(op.join(root_path, data_path), dtype=str)).tolist()
+    model_list = resolve_model_list(root_path, data_path, dataset_root)
+    print(f"[dataset] output={root_path} sources={dataset_root} list={model_list}", flush=True)
+    items = np.atleast_1d(np.loadtxt(model_list, dtype=str)).tolist()
 
     with tqdm(total=len(items)) as pbar:
         for name in items:
@@ -938,6 +959,7 @@ def ngc_dataset(arg):
                 item_path=item_path,
                 item_name=name,
                 handle=handle,
+                dataset_root=dataset_root,
                 global_full_mesh_spec=global_full_mesh_spec,
                 global_base_mesh_spec=global_base_mesh_spec,
                 full_parts_dir_spec=full_parts_dir_spec,
@@ -999,8 +1021,13 @@ if __name__ == "__main__":
 
     #root_path = '/path/to/dataset'
     p = argparse.ArgumentParser(description='Input to preoprocessing')
-    p.add_argument('-r', '--root_path', required=True)
-    p.add_argument('-d', '--data_path', required=True)
+    p.add_argument('-r', '--root_path', required=True,
+                   help='Output root: Pack3MDataset/SDF or Pack3MDataset/UDF')
+    p.add_argument('-d', '--data_path', required=True,
+                   help='Model list, relative to output root or dataset root')
+    p.add_argument('--dataset_root', default=None,
+                   help='Shared root containing mesh/, parts/, SDF/, UDF/. '
+                        'Defaults to parent of --root_path.')
     p.add_argument('-w', '--overwrite', action="store_true")
     p.add_argument('-k', '--n_keypoints', type=int, required=True)
     p.add_argument('-ns', '--noise_scales', type=ast.literal_eval, default=[0.02], required=True)
@@ -1009,34 +1036,34 @@ if __name__ == "__main__":
 
     p.add_argument(
         '--global_full_mesh',
-        default='mesh.ply',
+        default='{dataset_root}/mesh/{name}/mesh.ply',
         help=(
             'Global full source mesh. Absolute path, path relative to each '
-            'item, or template using {item_path} and {name}.'
+            'item, or template using {dataset_root}, {item_path} and {name}.'
         ),
     )
     p.add_argument(
         '--global_base_mesh',
-        default='mesh_base.ply',
+        default='{dataset_root}/mesh/{name}/mesh_base.ply',
         help=(
             'Global base source mesh. Absolute path, path relative to each '
-            'item, or template using {item_path} and {name}.'
+            'item, or template using {dataset_root}, {item_path} and {name}.'
         ),
     )
     p.add_argument(
         '--full_parts_dir',
-        default='full_parts',
+        default='{dataset_root}/parts/{name}/full_parts',
         help=(
             'Directory containing open full part meshes. Absolute, relative '
-            'to each item, or template using {item_path} and {name}.'
+            'to each item, or template using {dataset_root}, {item_path} and {name}.'
         ),
     )
     p.add_argument(
         '--base_parts_dir',
-        default='base_parts',
+        default='{dataset_root}/parts/{name}/base_parts',
         help=(
             'Directory containing open base part meshes. Absolute, relative '
-            'to each item, or template using {item_path} and {name}.'
+            'to each item, or template using {dataset_root}, {item_path} and {name}.'
         ),
     )
     p.add_argument(
@@ -1093,6 +1120,7 @@ if __name__ == "__main__":
         'base_parts_dir': args.base_parts_dir,
         'full_part_pattern': args.full_part_pattern,
         'base_part_pattern': args.base_part_pattern,
+        'dataset_root': args.dataset_root,
         'udf_chunk_size': args.udf_chunk_size,
         'udf_truncation': args.udf_truncation,
         'udf_surface_tolerance': args.udf_surface_tolerance,
