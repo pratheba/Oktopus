@@ -554,6 +554,71 @@ whose zero set is the **true Boolean union** ([README_0087_FUSED_SDF.md](../READ
 
 **Approach** ([seam_optimization.py](../src/app/seam_optimization.py)). Before inference, fit small corrections to each side's **query coordinates** so that the two surfaces agree in value (C⁰) and in derivative along $s$ (C¹) at the seam. The corrections fade to the identity away from the seam. Nothing is done to meshes, and no extra grid is allocated.
 
+### The big picture: what the seam fix does, visually
+
+**The setup.** Take two puffer pieces, L and R, in one blend group. They meet at the seam $s^{\star}$ on the octopus curve. Each piece is a different interval of the puffer, mapped through its own radial factor $k$ (§7 step 4). So at $s^{\star}$ two different puffer cross-sections are asked to sit in the same place. They rarely agree.
+
+**Five ways the two sides can disagree, and what fixes each.**
+
+| What differs at the seam | What you see | Fixed by | Bound (puffer config) |
+|---|---|---|---|
+| Overall size | a step in diameter | isotropic log-scale $a$ (§9.2) | at most 20% per side |
+| Axis ratio | one side round, the other oval | per-axis log-scales $(a_u, a_v)$ (§9.2) | 20% per side, plus an anisotropy cap |
+| Low-order shape | egg-shaped against round | Fourier log-radius of order 2 to 6 (§9.2) | at most 8% |
+| Center | a sideways jump | translation $t$ (§9.4) | at most 0.05 |
+| Slope along $s$ | a crease, even when the sizes match | slope terms $b$ and $t'$ (§9.3, §9.4) | kept inside the radius limits over the fade |
+
+The first four are C⁰ problems: the surfaces do not meet. The last is a C¹ problem: they meet, but at an angle.
+
+**Each side moves halfway.** The fit does not hold one side fixed. If R is larger than L at the seam, L grows by about half the gap and R shrinks by about half. They meet in the middle. Neither piece is distorted by the full mismatch, and the clip bound applies to each side separately.
+
+**The stages, one after another.** Turning on the fits in order shows what each one removes.
+
+| Stages enabled | Size | Ellipse | Egg shape | Center gap | Slope gap |
+|---|---|---|---|---|---|
+| none | step | mismatch | mismatch | jump | kink |
+| size | matched | mismatch | mismatch | jump | kink |
+| + axes | matched | matched | mismatch | jump | kink |
+| + angular | matched | matched | matched | jump | kink |
+| + position | matched | matched | matched | matched | kink |
+| + tangent (C¹) | matched | matched | matched | matched | matched |
+
+**The flow, end to end.**
+
+```mermaid
+flowchart LR
+  P[Puffer surface points<br/>owned by each side] --> RING[Ring near the seam<br/>one per side]
+  RING --> AV[Divide by that side's k<br/>both now in octopus units]
+  AV --> PROF[24-bin log-radius profile<br/>0.85 quantile]
+  PROF --> FIT[Fit a, axes, Fourier,<br/>t, slopes b and t']
+  FIT --> FADE[Multiply by fade f of s]
+  FADE --> WARP[Inverse warp of the<br/>network queries]
+  WARP --> SDF[SDF query]
+  WARP --> UDF[UDF query]
+```
+
+**The fade: the fix is local.** A correction applied along the whole piece would rescale the entire sleeve to fix one joint. Instead each correction is multiplied by $f(s)$ from §9.5, which is 1 at the seam and 0 at distance $h$. Write $d$ for the distance from the seam along the curve.
+
+| $d/h$ | 0 | 0.25 | 0.5 | 0.75 | 1 and beyond |
+|---|---|---|---|---|---|
+| $f$ | 1 | 0.84 | 0.5 | 0.16 | 0 |
+| correction applied | full | most | half | a little | none |
+
+$f$ has zero slope at both ends. At the seam this means the fade itself adds no slope, so the C¹ fit is not undone. At $d = h$ it means the corrected surface joins the untouched surface without a crease. With transition 0.2, a piece whose interval spans half the curve gets $h = 0.2 \times 0.5 = 0.1$, so the correction covers 10% of the curve on each side of the seam.
+
+**What clipping leaves behind.** Suppose R is 50% larger than L at the seam. In log units the gap is $\log 1.5 \approx 0.405$, so each side wants to move by about $0.203$. The allowed range per side is $[\log 0.8, \log 1.2] \approx [-0.223, 0.182]$.
+
+- R shrinks by $0.203$, which is inside its limit.
+- L wants to grow by $0.203$ but is clipped to $0.182$.
+- What is left is $0.405 - 0.203 - 0.182 = 0.020$, about a 2% size step.
+
+The SDF blend of §8.3 hides a step that small. A mismatch far larger than the bounds would be only partly fixed, and the blend would show a bulge or a neck again. The bounds are deliberate: they stop the seam fit from reshaping a garment to hide a bad YAML pairing.
+
+**Two ideas carry the whole method.**
+
+1. **It measures the real surface, not the curve radii.** The rings come from surface points of the trained shapes. Dividing each side by its own $k$ puts both sides in octopus units, so "how big is the puffer at the seam" is measured as it will actually appear on the octopus.
+2. **It edits the question, not the answer.** Nothing is done to a mesh. The correction is applied, inverted, to the coordinates fed to the network. That is the same pull-back idea as §7: the output stays an implicit field, it blends with §8.3, it works at any grid resolution, and the UDF stage reuses the identical warp, so the UDF and SDF agree at the seam (§10.3).
+
 ### 9.1 Measuring a cross-section from surface evidence
 
 1. **Profile.** Project the accessory's owned surface points (subsampled to about 20k) once onto the accessory curve, keeping $(s, u, v)$ ([:189](../src/app/seam_optimization.py#L189)).
