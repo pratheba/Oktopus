@@ -54,6 +54,7 @@ def safe_name(value: Any) -> str:
 def resolve_item_path(
     path_spec: str,
     item_path: str | Path,
+    dir_path: str | Path,
     item_name: str,
 ) -> Path:
     """
@@ -74,6 +75,7 @@ def resolve_item_path(
 
     formatted = str(path_spec).format(
         item_path=str(item_path),
+        dir_path=str(dir_path),
         name=item_name,
     )
     path = Path(formatted).expanduser()
@@ -593,26 +595,31 @@ def prepare_closed_meshes(
     global_full_source = resolve_item_path(
         global_full_mesh_spec,
         item_path,
+        'mesh',
         item_name,
     )
     global_base_source = resolve_item_path(
         global_base_mesh_spec,
         item_path,
+        'mesh',
         item_name,
     )
     full_parts_dir = resolve_item_path(
         full_parts_dir_spec,
         item_path,
+        'parts',
         item_name,
     )
     base_parts_dir = resolve_item_path(
         base_parts_dir_spec,
         item_path,
+        'parts',
         item_name,
     )
     closed_root = resolve_item_path(
         closed_mesh_dir_spec,
         item_path,
+        'parts',
         item_name,
     )
 
