@@ -37,7 +37,7 @@ Oktopus uses that idea for **accessory transfer**. An accessory such as a puffer
 
 The main loop is: for each world point $x$ near an avatar curve,
 
-$$x \;\xrightarrow{\text{localize on avatar}}\; (s_A, w, u, v) \;\xrightarrow{\text{map}}\; (s_C, w', u', v') \;\xrightarrow{\text{network}}\; \varphi_C .$$
+$$x \thickspace \xrightarrow{\text{localize on avatar}}\thickspace  (s_A, w, u, v) \thickspace \xrightarrow{\text{map}}\thickspace  (s_C, w', u', v') \thickspace \xrightarrow{\text{network}}\thickspace  \varphi_C .$$
 
 The code and patch notes add four things to that loop:
 
@@ -112,13 +112,13 @@ A shape is a `Handle` ([handle_3dvec.py:464](../src/ngc/handle_3dvec.py#L464)). 
 | $s_k \in [0,1]$ | `key_ts` | normalized cumulative arc length ([_core.py:352](../src/ngc/pwla_curve/_core.py#L352)) |
 | $F_k = [T_k; N_k; B_k]$ | `key_frame` | orthonormal frame, rows = tangent, normal, binormal |
 | $r_k = (r_{y,k}, r_{z,k})$ | `key_train_radius` | elliptical cross-section radii used to **normalize** network inputs |
-| $r^{cyl}_k$ | `key_cylinder_radius` | larger radii used only to **gate** which points a curve owns |
+| $r_k^{cyl}$ | `key_cylinder_radius` | larger radii used only to **gate** which points a curve owns |
 | $W(s,\theta)$ | `key_wrap_radius` (+ `wrap_s_bins`, `wrap_theta_bins`) | directional wrap envelope: outer radius of the surface around the curve per $(s,\theta)$ |
 | — | `surface_points_owned/all/base` | surface samples that belong to this curve |
 
 $$s_k = \frac{\sum_{j<k}\lVert p_{j+1}-p_j\rVert}{L},\qquad L = \sum_j \lVert p_{j+1}-p_j\rVert .$$
 
-The cylinder radius is inflated at load time by type. For avatars, $r^{cyl} = 1.8\,r + 0.02$ ([handle_3dvec.py:482](../src/ngc/handle_3dvec.py#L482)). For accessories, it is $1.0\,r + 0.02$. This inflation does not change the training radius, so it does not change what the network sees. It only changes which grid points get evaluated.
+The cylinder radius is inflated at load time by type. For avatars, $r^{cyl} = 1.8\thinspace r + 0.02$ ([handle_3dvec.py:482](../src/ngc/handle_3dvec.py#L482)). For accessories, it is $1.0\thinspace r + 0.02$. This inflation does not change the training radius, so it does not change what the network sees. It only changes which grid points get evaluated.
 
 ### 3.2 Interpolation at any $s$
 
@@ -130,7 +130,9 @@ $$\tilde F(s) = \operatorname{lerp}(F_k, F_{k+1}),\quad T = \tfrac{\tilde T}{\lV
 
 When a curve is edited, `update_frame` ([_frames.py:155](../src/ngc/pwla_curve/_frames.py#L155)) rebuilds frames by **discrete parallel transport**, also called a rotation-minimizing frame. Tangents are averaged edge directions. Each normal is carried forward by the minimal rotation that takes $T_{k-1}$ to $T_k$, using Rodrigues' formula:
 
-$$v = T_{k-1}\times T_k,\quad c = T_{k-1}\cdot T_k,\quad R_k = I + [v]_\times + \frac{[v]_\times^2}{1+c},\qquad B_k = R_k B_{k-1}.$$
+$$v = T_{k-1}\times T_k,\quad c = T_{k-1}\cdot T_k,\quad R_k = I + V + \frac{V^2}{1+c},\qquad B_k = R_k B_{k-1}.$$
+
+Here $V$ is the skew-symmetric cross-product matrix of $v$, so that $V y = v \times y$.
 
 This is what keeps the angular coordinate $\theta$ from twisting when a curve bends.
 
@@ -147,16 +149,16 @@ Two refinements exist for adapted queries. *Interval projection* (`projection_s0
 
 Given $s = \pi(x)$ with $c(s)$, $F(s)$, and $r(s)$, `localize_samples` ([_localize.py:146](../src/ngc/pwla_curve/_localize.py#L146)) computes
 
-$$\ell = F(s)\,\big(x - c(s)\big) = (w,u,v)$$
+$$\ell = F(s)\thinspace \big(x - c(s)\big) = (w,u,v)$$
 
 and keeps the point only if it lies inside the (inflated) elliptic cylinder:
 
-$$\Big\lVert \big(w,\; u/r^{cyl}_y(s),\; v/r^{cyl}_z(s)\big)\Big\rVert \le \nu \qquad(\nu=\texttt{norm},\ \text{default } 1).$$
+$$\Big\lVert \big(w,\thickspace  u/r_y^{cyl}(s),\thickspace  v/r_z^{cyl}(s)\big)\Big\rVert \le \nu \qquad(\nu=\texttt{norm},\ \text{default } 1).$$
 
 The network inputs are then ([_localize.py:340](../src/ngc/pwla_curve/_localize.py#L340)):
 
 $$
-\hat\ell = \Big(\underbrace{w/x_r + 2s-1}_{\text{longitudinal}},\; \underbrace{u/r_y}_{u_n},\; \underbrace{v/r_z}_{v_n}\Big),\quad
+\hat\ell = \Big(\underset{\text{longitudinal}}{\underbrace{w/x_r + 2s-1}},\thickspace  \underset{u_n}{\underbrace{u/r_y}},\thickspace  \underset{v_n}{\underbrace{v/r_z}}\Big),\quad
 \rho=\sqrt{u^2+v^2},\quad \rho_n=\sqrt{u_n^2+v_n^2},\quad \theta=\operatorname{atan2}(v_n,u_n).
 $$
 
@@ -178,7 +180,7 @@ The wrap field $W(s,\theta)$ is the **outer envelope** of the surface around the
 
 For curve $c$ with code $z_c\in\mathbb R^{256}$ (an `nn.Embedding`) and sample coordinate $s$ ([model_withgrid.py:570](../src/network/model_withgrid.py#L570)):
 
-$$h_c = \mathrm{MLP}\big([\,z_c,\ \gamma(s),\ \gamma(\log r_y),\ \gamma(\log r_z)\,]\big) + \tau_{\text{curve}},$$
+$$h_c = \mathrm{MLP}\big([\thinspace z_c,\ \gamma(s),\ \gamma(\log r_y),\ \gamma(\log r_z)\thinspace ]\big) + \tau_{\text{curve}},$$
 
 where $\gamma$ is a sinusoidal positional encoding with 24 frequencies and $\tau$ is a learned two-entry "type" embedding: curve vs. sample. The radius enters through $\log r$, so the network knows how thick the cylinder is at this $s$.
 
@@ -189,7 +191,7 @@ Instead of a 3D grid, the features live on 2D planes that are aligned with the c
 - **Curve–theta plane** $G_{s\theta}$: a multi-resolution stack of learnable feature images. Rows index $s$ and columns index $\theta$. Sampling is bilinear.
 - **Curve–rho plane** $G_{s\rho}$, base1 only: rows index $s$, columns index $\rho_n\in[0,1]$.
 
-The angle is also encoded with a periodic encoding $\gamma_\theta(\theta)=(\sin k\theta,\cos k\theta)_{k=1}^{24}$.
+The angle is also encoded with a periodic encoding $\gamma_\theta(\theta)=(\sin k\theta,\cos k\theta)$ for $k=1,\dots,24$.
 
 ### 4.3 FiLM chain
 
@@ -203,12 +205,12 @@ with residual connections after the first layer. $\gamma$ is initialized to $1$ 
 
 $$
 \begin{aligned}
-\varphi_{b1} &= D_1\big(\mathrm{FiLM}([\rho,\ G^{(1)}_{s\theta}(s,\theta),\ G^{(1)}_{s\rho}(s,\rho_n)];\, h_c)\big)\\
-\varphi_{b2} &= D_2\big(\mathrm{FiLM}([\rho_n,\ G^{(2)}_{s\theta},\ \gamma_\theta(\theta),\ \operatorname{sg}(\varphi_{b1})];\, h_c)\big)\\
-\varphi_{\text{base}} &= \varphi_{b1} + g(\varphi_{b1})\,\varphi_{b2}\\
-\varphi_{d} &= D_3\big(\mathrm{FiLM}([\rho_n,\ G^{(3)}_{s\theta},\ \gamma_\theta(\theta),\ \operatorname{sg}(\varphi_{\text{base}})];\, h_c)\big)\\
-\varphi &= \varphi_{\text{base}} + g(\varphi_{\text{base}})\,\varphi_d,
-\qquad g(\phi) = \exp\!\big(-\phi^2/2\sigma^2\big),\ \sigma = 0.01
+\varphi_{b1} &= D_1\big(\mathrm{FiLM}([\rho,\ G_{s\theta}^{(1)}(s,\theta),\ G_{s\rho}^{(1)}(s,\rho_n)];\thinspace  h_c)\big)\cr 
+\varphi_{b2} &= D_2\big(\mathrm{FiLM}([\rho_n,\ G_{s\theta}^{(2)},\ \gamma_\theta(\theta),\ \operatorname{sg}(\varphi_{b1})];\thinspace  h_c)\big)\cr 
+\varphi_{\text{base}} &= \varphi_{b1} + g(\varphi_{b1})\thinspace \varphi_{b2}\cr 
+\varphi_{d} &= D_3\big(\mathrm{FiLM}([\rho_n,\ G_{s\theta}^{(3)},\ \gamma_\theta(\theta),\ \operatorname{sg}(\varphi_{\text{base}})];\thinspace  h_c)\big)\cr 
+\varphi &= \varphi_{\text{base}} + g(\varphi_{\text{base}})\thinspace \varphi_d,
+\qquad g(\phi) = \exp\negthinspace \big(-\phi^2/2\sigma^2\big),\ \sigma = 0.01
 \end{aligned}
 $$
 
@@ -252,7 +254,7 @@ Cap surfaces are sampled explicitly, and each sample carries `is_cap ∈ {0,1}` 
 
 `OpenPartUDFOracle` ([udf_open_mesh_utils.py:170](../UDF/preprocess/udf_open_mesh_utils.py#L170)) uses the **original open mesh as-is**, with no closing and no caps:
 
-$$u(x) = \min\!\Big(\operatorname{dist}(x, M_{\text{open}}),\ 0.1\Big),\quad u\le 10^{-6}\mapsto 0 .$$
+$$u(x) = \min\negthinspace \Big(\operatorname{dist}(x, M_{\text{open}}),\ 0.1\Big),\quad u\le 10^{-6}\mapsto 0 .$$
 
 Distances come from `igl.point_mesh_squared_distance`, or trimesh as a fallback. Truncation at $0.1$ keeps the regression range small.
 
@@ -262,7 +264,7 @@ For each curve there are three sample sets ([dataset_part.py:93](../src/data/dat
 
 1. **On-surface**: full and base surface points, plus cap points for the SDF.
 2. **Perturbed near-surface**: `adaptive_surface_perturbation_by_curve` ([process_data_3dvec_closed_v2.py:492](../SDF/preprocess/process_data_3dvec_closed_v2.py#L492)). Each surface point is displaced by a Gaussian magnitude whose standard deviation adapts to the local tube thickness:
-   $$\sigma = \operatorname{clip}(\alpha\,\rho,\ 10^{-4},\ 5\cdot10^{-3}),\qquad \alpha\in\{0.02, 0.04, 0.06\}.$$
+   $$\sigma = \operatorname{clip}(\alpha\thinspace \rho,\ 10^{-4},\ 5\cdot10^{-3}),\qquad \alpha\in\lbrace 0.02, 0.04, 0.06\rbrace .$$
    Thin tentacle tips get tighter samples than the torso. Perturbed points inherit the `is_cap` label of their source point.
 3. **Volumetric**: samples from the handle's cylinder mesh (`std_mesh.ply`).
 
@@ -279,9 +281,9 @@ The phases are set in config (`phase_schedule`, [model_withgrid.py:519](../src/n
 | Phase | Epoch range (puffer config) | Trains | Output used |
 |---|---|---|---|
 | `base1_only` | $<1000$ | base1 + shared | $\varphi_{b1}$ |
-| `base2_only` | $<\texttt{base2\_epoch}$ | base2, with base1 detached | $\operatorname{sg}(\varphi_{b1}) + \alpha\, g\, \varphi_{b2}$, where $\alpha$ ramps $0\to1$ |
+| `base2_only` | < `base2_epoch` | base2, with base1 detached | $\operatorname{sg}(\varphi_{b1}) + \alpha\thinspace  g\thinspace  \varphi_{b2}$, where $\alpha$ ramps $0\to1$ |
 | `base_joint` | $<4000$ | base1 + base2 | $\varphi_{\text{base}}$ |
-| `detail_only` | $<6000$ | detail, with base frozen | $\operatorname{sg}(\varphi_{\text{base}}) + \alpha\,g\,\varphi_d$ |
+| `detail_only` | $<6000$ | detail, with base frozen | $\operatorname{sg}(\varphi_{\text{base}}) + \alpha\thinspace g\thinspace \varphi_d$ |
 | `all_joint` | to 16000 | everything | $\varphi$ |
 
 Each branch has its own AdamW optimizer and ReduceLROnPlateau scheduler. These are reset at stage boundaries ([train_3dvec.py](../src/training/train_3dvec.py)).
@@ -292,16 +294,16 @@ The loss is `dist_loss` ([loss_3dvec.py:96](../src/training/loss_3dvec.py#L96)),
 
 $$
 \begin{aligned}
-&\text{base1:} && \mathcal L_1(\varphi_{b1}, \varphi^{\text{base}})\\
-&\text{base2:} && \mathcal L_1\big(\varphi_{\text{base}}-\operatorname{sg}\varphi_{b1},\ \varphi^{\text{base}}-\operatorname{sg}\varphi_{b1}\big)\big|_{m_\epsilon(\varphi_{b1})}\\
-&\text{joint:} && \mathcal L_1(\varphi_{\text{base}},\varphi^{\text{base}}) + 0.05\,\mathcal L_1(\varphi_{b1},\varphi^{\text{base}}) + 0.05\,\mathcal L_1(\text{base2 residual})\big|_{m_\epsilon}\\
-&\text{detail/all:} && \mathcal L_1(\varphi,\varphi^{\text{full}}) + 0.05\,\mathcal L_1(g\,\varphi_d,\ \varphi^{\text{res}})\big|_{m_\epsilon(\varphi_{\text{base}})}
+&\text{base1:} && \mathcal L_1(\varphi_{b1}, \varphi^{\text{base}})\cr 
+&\text{base2:} && \mathcal L_1\big(\varphi_{\text{base}}-\operatorname{sg}\varphi_{b1},\ \varphi^{\text{base}}-\operatorname{sg}\varphi_{b1}\big)\big\vert_{m_\epsilon(\varphi_{b1})}\cr 
+&\text{joint:} && \mathcal L_1(\varphi_{\text{base}},\varphi^{\text{base}}) + 0.05\thinspace \mathcal L_1(\varphi_{b1},\varphi^{\text{base}}) + 0.05\thinspace \mathcal L_1(\text{base2 residual})\big\vert_{m_\epsilon}\cr 
+&\text{detail/all:} && \mathcal L_1(\varphi,\varphi^{\text{full}}) + 0.05\thinspace \mathcal L_1(g\thinspace \varphi_d,\ \varphi^{\text{res}})\big\vert_{m_\epsilon(\varphi_{\text{base}})}
 \end{aligned}
 $$
 
 Regularizers:
 
-- **Code:** $10^{-4}\,\mathbb E\lVert z_c\rVert^2$.
+- **Code:** $10^{-4}\thinspace \mathbb E\lVert z_c\rVert^2$.
 - **Total variation** on every feature plane, with $L_1$ weight $10^{-6}$ and $L_2$ weight $10^{-8}$ ([loss_3dvec.py:205](../src/training/loss_3dvec.py#L205)). On the $(s,\theta)$ planes it includes a **wrap term** $|G_{:,0}-G_{:,W-1}|$, which encourages continuity across $\theta=\pm\pi$.
 
 There is no eikonal term in the active configs. The SDF network is therefore a **regressed** distance field, and $\lVert\nabla\varphi\rVert = 1$ is not enforced. This matters in §10.5.
@@ -326,6 +328,55 @@ One YAML adaptation item looks like this (from `adapt_oktopus_puffer_full_0087_f
   wrap_radius: true
 ```
 
+### The big picture: the mapping runs backwards
+
+The result **is** the accessory surface placed on the avatar. The puffer ends up on the octopus. The mechanism, though, never moves the puffer's surface.
+
+**Training: each shape lives only in its own coordinates.** The octopus network is trained on the octopus around the octopus curve. The puffer network is trained on the puffer around the puffer curve. Neither network knows anything about world positions. Its input is always local coordinates, $(s,\ u/r_y,\ v/r_z)$, and it answers one question: "at position $s$ along my curve, at angle $\theta$ and radius $\rho$, am I inside, outside, or on my surface?" A trained network is therefore a lookup table of its own shape, indexed by its own curve.
+
+**Inference: fill a grid around the avatar by asking the accessory network.** There is no puffer mesh being moved. There is an empty voxel grid around the **octopus**, and the code fills in one value per voxel:
+
+1. **Take voxel $x$** near the octopus.
+2. **Describe it in octopus terms** (Steps 1 and 3): "I am at 65% along the octopus body curve, at angle $\theta_A$, at distance $\rho_A$ from the curve."
+3. **Translate to puffer terms.** Both mappings happen here, for this one point:
+   - **Curve to curve** (Step 2). The YAML pairs octopus `src` 0.4–0.9 with puffer `tgt` 0.1–0.5. 65% on the octopus is the middle of that range, so it becomes about 30% on the puffer. This decides **which slice of the puffer** goes at this slice of the octopus.
+   - **Radius** (Step 4): $\rho_C = k \cdot \rho_A$. This decides **how big** that puffer slice is here.
+4. **Ask the puffer network** at those puffer coordinates (Steps 5 and 6). It answers with $\varphi_C$: inside, outside, or how far from its surface.
+5. **Store $\varphi_C$ at voxel $x$.**
+
+Repeating this for every voxel and running marching cubes gives the puffer surface wrapped around the octopus. That is "moving the puffer to the octopus" in effect, but done point by point as lookups.
+
+```mermaid
+flowchart LR
+  X[Voxel x near the octopus] --> A[Octopus coords<br/>s_A, theta_A, rho_A]
+  A --> C[Puffer coords<br/>s_C, theta_C, k times rho_A]
+  C --> N[Puffer network<br/>answers phi_C]
+  N -->|store phi_C at x| X
+  X -.->|all voxels filled| MC[Marching cubes]
+  MC --> OUT[Puffer surface on the octopus]
+```
+
+**A worked number.** Take the puffer in wrap mode with $\kappa = 0.72$ and $\alpha = 1$. A voxel at $1.39$ times the octopus envelope radius maps to
+
+$$\rho_C = 0.72 \times 1.39 \times W_C \approx W_C$$
+
+which is exactly the puffer's own outer surface. The network returns $\varphi \approx 0$ there, so marching cubes places the puffer surface at $1.39$ times the body radius.
+
+**Why backwards instead of pushing the puffer's surface points forward?** Pushing points forward would give the same shape in principle, but it is worse in practice:
+
+- **Holes.** The map is not uniform. The smoothstep in Step 2 stretches some parts, and the radial factor varies with angle. Pushed points would come out as a scattered point cloud with gaps. The backwards query gives a value at **every** voxel, so the surface can be meshed cleanly at any resolution.
+- **Inside and outside.** Moved surface points are only points. A value at each voxel also says which side of the surface the voxel is on, and every later operator needs that.
+- **Combining with the body.** At the same voxel, the code also queries the octopus network, in plain octopus coordinates with no remapping. The garment value and the body value then sit in the same grid cell. That turns the operators of §8 into per-voxel arithmetic:
+  - "keep the garment at least $c$ away from the body" is $\max(\varphi_b,\ c - \varphi_{\text{av}})$;
+  - "union two puffer pieces" is a min;
+  - the seam blends work the same way.
+
+**In one line:** each shape is trained in its own coordinates. At inference, every point near the avatar is translated into accessory coordinates and looked up there. The result is the accessory placed on the avatar, without its mesh ever being moved.
+
+This is the NGC editing principle. When you bend an NGC handle, the network is queried through the bent curve; no mesh is moved. Oktopus replaces the bent curve with **another object's** curve, and adds a radial re-profiling.
+
+Steps 1–6 below are the same loop written out in detail.
+
 ### Step 1: localize on the avatar
 
 Project $x$ onto $A$, restricted to $[a_0,a_1]$. Apply the avatar cylinder gate and crop to the interval. This gives $(s_A, w, u, v)$ in the avatar frame. Optionally, `use_adapt_control_field` first rebuilds a smoothed control curve, with $n$ equally spaced controls, Gaussian-smoothed points and radii, and re-transported frames ([_localize.py:996](../src/ngc/pwla_curve/_localize.py#L996)). This removes the "staircase" in $\theta$ that comes from frame jumps at keypoints.
@@ -335,9 +386,9 @@ Project $x$ onto $A$, restricted to $[a_0,a_1]$. Apply the avatar cylinder gate 
 `map_coords_to_by_arclen` ([_localize.py:795](../src/ngc/pwla_curve/_localize.py#L795)):
 
 $$
-\sigma = \operatorname{clip}\!\Big(\frac{L_A(s_A)-L_A(a_0)}{L_A(a_1)-L_A(a_0)},0,1\Big),\quad
+\sigma = \operatorname{clip}\negthinspace \Big(\frac{L_A(s_A)-L_A(a_0)}{L_A(a_1)-L_A(a_0)},0,1\Big),\quad
 \tilde\sigma = 3\sigma^2-2\sigma^3,\quad
-s_C = L_C^{-1}\big(L_C(c_0) + \tilde\sigma\,(L_C(c_1)-L_C(c_0))\big).
+s_C = L_C^{-1}\big(L_C(c_0) + \tilde\sigma\thinspace (L_C(c_1)-L_C(c_0))\big).
 $$
 
 The smoothstep $\tilde\sigma$ has zero derivative at both ends, so the accessory's end sections are spread over more avatar length than its middle. See §14.
@@ -350,35 +401,74 @@ The center offset $(c_u,c_v)$ is $0$ unless `use_src_runtime_uv_center` is set.
 
 ### Step 4: radial mapping
 
-This is where "fit" happens. The accessory radial coordinate is $\rho_C = k\,\rho_A$, and $\theta_C = \theta_A + \Delta\theta$ (`rot_deg`). The global `scale` is $\kappa$.
+This is where "fit" happens. A world point sits at radius $\rho_A$ and angle $\theta_A$ around the avatar curve. It is sent to radius $\rho_C$ and angle $\theta_C$ around the accessory curve:
 
-- **rigid** (`rigid_radius: true`): $k = \kappa$. The accessory keeps its own shape, scaled uniformly. This is used for boots and leaves.
-- **default**: $k = \kappa\cdot\tfrac12\big(\tfrac{r^C_y(s_C)}{r^A_y(s_A)} + \tfrac{r^C_z(s_C)}{r^A_z(s_A)}\big)$.
-- **wrap** (`wrap_radius: true`, [_localize.py:1719](../src/ngc/pwla_curve/_localize.py#L1719)). Let $\bar W(s) = \operatorname{median}_\theta W(s,\theta)$. Then
-$$
-k = \underbrace{\kappa\,\frac{\bar W_C(s_C)}{\bar W_A(s_A)}}_{k_{\text{iso}}}\cdot
-\left[\frac{W_C(s_C,\theta_C)/\bar W_C(s_C)}{W_A(s_A,\theta_A)/\bar W_A(s_A)}\right]^{\alpha},
-\qquad \alpha = \texttt{wrap\_angular\_follow}.
-$$
+$$\rho_C = k \cdot \rho_A, \qquad \theta_C = \theta_A + \Delta\theta$$
 
-**How to read the wrap mapping.** A world point on the avatar's envelope, $\rho_A = W_A$, maps to $\rho_C = \kappa W_C$ when $\alpha=1$. The accessory's own envelope therefore lands at world radius $W_A/\kappa$. A **scale below 1** (0.72 for the puffer) makes the garment **larger** than the body by $1/\kappa \approx 1.39$ at the envelope. With $\alpha=1$ the garment follows the avatar's angular bumps. With $\alpha=0$ it follows only the longitudinal profile. The 0045/0093 "zero-angular" fast path skips the angular lookup entirely when $\alpha=0$ ([_localize.py:1598](../src/ngc/pwla_curve/_localize.py#L1598)).
+Here $\Delta\theta$ is `rot_deg` and $k$ is the **radial factor**. The global `scale` from the YAML is written $\kappa$.
 
-**Attach-to-free blend** (garments: a tight waistband with a flowing skirt; [_localize.py:1765](../src/ngc/pwla_curve/_localize.py#L1765)):
+**Read it backwards.** The map goes from the world to the accessory, because it is a query map. Suppose the accessory's own surface sits at radius $R_C$ in its own space. That surface then appears in the world at
 
-$$\rho_C = \omega\,\rho^{\text{wrap}} + (1-\omega)\,\rho^{\text{free}},\qquad \omega = 1-\operatorname{smoothstep}\!\Big(\frac{\hat s - s_{\text{att},0}}{s_{\text{att},1}-s_{\text{att},0}}\Big),$$
+$$\rho_A = \frac{R_C}{k}$$
 
-where $\hat s$ is the relative coordinate in the accessory or avatar interval. The free branch can be rigid, default, or a "unified wrap" umbrella profile, $r_{\text{umbrella}} = r_{\text{release}}(1+g\,\operatorname{smoothstep}(\cdot))$. It can be anchored to match the wrap scale at the release point (`free_anchor_to_release_scale`) and C¹-blended there (`free_match_wrap_at_release`).
+So a **smaller $k$ makes the accessory bigger in the world**, and a larger $k$ makes it tighter. Each mode below is just a different choice of $k$ ([_localize.py:1719](../src/ngc/pwla_curve/_localize.py#L1719)).
+
+**Mode 1: rigid** (`rigid_radius: true`)
+
+$$k = \kappa$$
+
+The accessory keeps its own shape and is scaled uniformly by $1/\kappa$. The avatar's radius is ignored. This mode is used for boots and leaves.
+
+**Mode 2: default** (neither flag set)
+
+$$k = \kappa \cdot \frac{1}{2} \left( \frac{r_y^C(s_C)}{r_y^A(s_A)} + \frac{r_z^C(s_C)}{r_z^A(s_A)} \right)$$
+
+$r_y, r_z$ are the two elliptic radii stored in each handle. The accessory's thickness **relative to its own radius** is transferred onto the avatar's radius, then divided by $\kappa$. A thin part of the avatar therefore gets a thin sleeve, and a thick part gets a thick sleeve.
+
+**Mode 3: wrap** (`wrap_radius: true`)
+
+This mode uses the wrap envelope $W(s,\theta)$ (§3.6) instead of the handle radii. The envelope is the actual outer surface of each shape, bin by bin. Let $\bar W(s)$ be its median over $\theta$. Then $k$ is the product of two factors:
+
+$$k_{\text{iso}} = \kappa \cdot \frac{\bar W_C(s_C)}{\bar W_A(s_A)}$$
+
+$$k_{\text{ang}} = \left( \frac{W_C(s_C,\theta_C) / \bar W_C(s_C)}{W_A(s_A,\theta_A) / \bar W_A(s_A)} \right)^{\alpha}$$
+
+$$k = k_{\text{iso}} \cdot k_{\text{ang}}$$
+
+The exponent $\alpha$ is the YAML key `wrap_angular_follow`, and $k$ can be clipped with `wrap_scale_min` / `wrap_scale_max`. The two factors do different jobs:
+
+- $k_{\text{iso}}$ matches the **average** size of each cross-section. The accessory's envelope lands on the avatar's envelope, scaled by $1/\kappa$.
+- $k_{\text{ang}}$ matches the **shape** of each cross-section. With $\alpha = 1$, a bump on the avatar at angle $\theta$ becomes a bump in the garment. With $\alpha = 0$, $k_{\text{ang}} = 1$, so only the longitudinal profile is followed. The 0045/0093 "zero-angular" fast path skips the angular lookup when $\alpha = 0$ ([_localize.py:1598](../src/ngc/pwla_curve/_localize.py#L1598)).
+
+**Worked example.** With $\alpha = 1$, a world point on the avatar's envelope ($\rho_A = W_A$) maps to $\rho_C = \kappa W_C$. The puffer uses $\kappa = 0.72$, so its envelope lands at $W_A / 0.72 \approx 1.39 \cdot W_A$. The jacket is therefore about 39% wider than the body at every angle.
+
+**Attach-to-free blend** (garments such as a tight waistband with a flowing skirt; [_localize.py:1765](../src/ngc/pwla_curve/_localize.py#L1765)). Along the interval, the radius changes from the wrap mapping to a "free" mapping:
+
+$$\rho_C = \omega \cdot \rho^{\text{wrap}} + (1-\omega) \cdot \rho^{\text{free}}$$
+
+$$\omega = 1 - \operatorname{smoothstep}\left( \frac{\hat s - s_{\text{att},0}}{s_{\text{att},1} - s_{\text{att},0}} \right)$$
+
+Here $\hat s \in [0,1]$ is the relative position inside the interval. Before $s_{\text{att},0}$ the accessory hugs the body ($\omega = 1$). After $s_{\text{att},1}$ it is free ($\omega = 0$).
+
+The free branch can be rigid, default, or a "unified wrap" umbrella profile:
+
+$$r_{\text{umbrella}} = r_{\text{release}} \cdot \big( 1 + g \cdot \operatorname{smoothstep}(\cdot) \big)$$
+
+Two YAML keys control the release point:
+
+- `free_anchor_to_release_scale` makes the free branch start at the wrap scale.
+- `free_match_wrap_at_release` makes the transition C¹ there.
 
 ### Step 5: rebuild accessory-local coordinates
 
 ([_localize.py:2191](../src/ngc/pwla_curve/_localize.py#L2191))
 
-$$u' = c'_u + \rho_C\cos\theta_C,\quad v' = c'_v + \rho_C\sin\theta_C,\quad w' = w\cdot\frac{x^C_r}{x^A_r} = w .$$
+$$u' = c_u' + \rho_C\cos\theta_C,\quad v' = c_v' + \rho_C\sin\theta_C,\quad w' = w\cdot\frac{x^C_r}{x^A_r} = w .$$
 
 Optional rigid edits are applied **to the query**, which is the inverse of moving the object:
 
 - translation `tloc`: $(w',u',v') \mathrel{-}= t$;
-- one-sided tilt: $u' \mathrel{-}= \tan(\tau)\,\max\!\big(\pm(s_C - s_{\text{anchor}})L_C,\ 0\big)$, which leans the accessory progressively from an anchor.
+- one-sided tilt: $u' \mathrel{-}= \tan(\tau)\thinspace \max\negthinspace \big(\pm(s_C - s_{\text{anchor}})L_C,\ 0\big)$, which leans the accessory progressively from an anchor.
 
 ### Step 6: normalize for the network
 
@@ -415,14 +505,16 @@ The accessory was only trained inside its own cylinder. When a query maps outsid
 
 | Operation | Formula | Purpose |
 |---|---|---|
-| soft snug (`local`) | $\varphi_b \mathrel{+}= \lambda\, g_\sigma(\varphi_b)\, \operatorname{clip}(\varphi_{\text{av}} - \delta_{\text{gap}}, \pm b)$ | pull the near-surface band toward a target gap from the body |
+| soft snug (`local`) | $\varphi_b \mathrel{+}= \lambda\thinspace  g_\sigma(\varphi_b)\thinspace  \operatorname{clip}(\varphi_{\text{av}} - \delta_{\text{gap}}, \pm b)$ | pull the near-surface band toward a target gap from the body |
 | hard clearance | $\varphi_b \leftarrow \max(\varphi_b,\ c - \varphi_{\text{av}})$ | no accessory material within $c$ of the body |
 | `cut_avatar` (Boolean difference) | $\varphi_b \leftarrow \max(\varphi_b,\ -(\varphi_{\text{av}} - c_a))$ | carve the body cavity, e.g. inside a boot |
 | shell thinning | (`apply_adaptive_shell_thinning`) | thin a shell that is too thick near the body |
 
 Then the **detail is re-gated** from the corrected base ([agent_3dvec_sdf.py:2854](../src/app/agent_3dvec_sdf.py#L2854)):
 
-$$\varphi = \varphi_b' + g(\varphi_b')\, d,\qquad d = \varphi_d \cdot [\text{boot owns the voxel}] \cdot S\!\Big(\tfrac{\varphi_{\text{av}} - c_d}{b_d}\Big)_{\text{optional}} .$$
+$$\varphi = \varphi_b' + g(\varphi_b')\thinspace  d,\qquad d = \varphi_d \cdot [\text{boot owns the voxel}] \cdot S\negthinspace \Big(\tfrac{\varphi_{\text{av}} - c_d}{b_d}\Big) .$$
+
+The last factor $S(\cdot)$ is optional.
 
 This is why the network outputs the base and the detail separately. Moving the coarse surface moves the detail band with it, and the avatar-owned cavity gets no fabric detail.
 
@@ -430,7 +522,7 @@ After that come two optional steps:
 
 - **Additive snug**: $\varphi \mathrel{-}= \delta(s,\theta)$, with $\delta$ from a precomputed $(s,\theta)$ snug field.
 - **Final carve with curvature-aware clearance**:
-  $$\varphi \leftarrow \max\big(\varphi,\ c_0 + k_b\,\beta(x) - \varphi_{\text{av}}\big),$$
+  $$\varphi \leftarrow \max\big(\varphi,\ c_0 + k_b\thinspace \beta(x) - \varphi_{\text{av}}\big),$$
   where $\beta$ is $\operatorname{clip}(1-\lVert\nabla\varphi_{\text{av}}\rVert)$ or $\operatorname{clip}(-\Delta\varphi_{\text{av}})$ on the grid. This adds clearance on convex bulges, where the avatar network is least accurate.
 
 ### 8.3 Blend groups: several items, one surface
@@ -438,10 +530,10 @@ After that come two optional steps:
 Items that cover adjacent intervals of the same avatar curve share a `blend_group`. Each group has a scratch grid. When item $i$ writes voxels that already hold values from an earlier item ([agent_3dvec_sdf.py:3245](../src/app/agent_3dvec_sdf.py#L3245)), one of three things happens:
 
 - **Post-SDF seam crossfade**, if configured ([post_sdf_seam_blend.py:148](../src/app/post_sdf_seam_blend.py#L148)):
-  $$\varphi = (1-\omega)\varphi_L + \omega\varphi_R,\quad \omega = S\!\Big(\frac{(s_A - s_{lo})/(s_{hi}-s_{lo}) - e}{1-2e}\Big),$$
+  $$\varphi = (1-\omega)\varphi_L + \omega\varphi_R,\quad \omega = S\negthinspace \Big(\frac{(s_A - s_{lo})/(s_{hi}-s_{lo}) - e}{1-2e}\Big),$$
   where $S$ is smoothstep and $e$ is the edge-hold fraction. This is C¹ along the source coordinate.
 - **Polynomial smooth-min** with width $k$ ([agent_3dvec_sdf.py:643](../src/app/agent_3dvec_sdf.py#L643)):
-  $$h=\operatorname{clip}\big(\tfrac12+\tfrac{b-a}{2k},0,1\big),\quad \operatorname{smin}_k(a,b)=b(1-h)+ah-kh(1-h).$$
+  $$h=\operatorname{clip}\big(\tfrac12+\tfrac{b-a}{2k},0,1\big),\quad \operatorname{smin}\nolimits_k(a,b)=b(1-h)+ah-kh(1-h).$$
 - Otherwise, new voxels are written and existing ones are kept.
 
 ### 8.4 Parts and the fused exterior
@@ -468,13 +560,13 @@ whose zero set is the **true Boolean union** ([README_0087_FUSED_SDF.md](../READ
 2. **Ring.** For seam $s^{\star}$, map to each side's accessory coordinate $s_C$ (linear in-interval map, [:57](../src/app/seam_optimization.py#L57)). Take surface points with $|s - s_C| \le$ window, about 0.025 ([:212](../src/app/seam_optimization.py#L212)). Center the ring at $\tfrac12(q_{10}+q_{90})$ of its $(u,v)$.
 3. **Common frame.** Divide by that side's radial query scale $k$, which is the same quantity as in §7 step 4, including the wrap reference ratio. Then rotate by $-\Delta\theta$. Both sides are now expressed in avatar-relative units ([:337](../src/app/seam_optimization.py#L337)).
 4. **Log-radius profile.** In $n=24$ angular bins, take the 0.85 quantile of radius, circularly interpolate empty bins, and take the log ([:306](../src/app/seam_optimization.py#L306)):
-   $$\ell(\theta_j) = \log \operatorname{quantile}_{0.85}\{\lVert p\rVert : p \in \text{bin } j\}.$$
+   $$\ell(\theta_j) = \log \operatorname{quantile}\nolimits_{0.85}\lbrace \lVert p\rVert : p \in \text{bin } j\rbrace .$$
 
 ### 9.2 Fitting the radius
 
 There are three modes, from simplest to richest.
 
-- **Isotropic.** $\Delta = \tfrac12\operatorname{median}_j(\ell_R - \ell_L)$, so $a_L = \Delta$ and $a_R = -\Delta$. Each side moves halfway, and the values are clipped to $[\log(1-\delta), \log(1+\delta)]$ with $\delta = $ `max_radius_change`, 0.2 in the puffer config.
+- **Isotropic.** $\Delta = \tfrac12\operatorname{median}\nolimits_j(\ell_R - \ell_L)$, so $a_L = \Delta$ and $a_R = -\Delta$. Each side moves halfway, and the values are clipped to $[\log(1-\delta), \log(1+\delta)]$ with $\delta = $ `max_radius_change`, 0.2 in the puffer config.
 
 - **Anisotropic** ([:453](../src/app/seam_optimization.py#L453)). Each side gets a log-scale per accessory axis, $a = (a_u, a_v)$. The ring is scaled by $\operatorname{diag}(e^{a_u}, e^{a_v})$ *before* computing its profile, and the fit is
 
@@ -490,7 +582,7 @@ where $\operatorname{excess}$ penalizes $|a_u - a_v|/2 > \log(1+\delta_{\text{an
 
 ### 9.3 Fitting the tangent (C¹)
 
-With `match_surface_tangent`, the same profiles are evaluated a small step $\pm h$ away from the seam on each side, giving finite-difference slopes $\partial_s\ell$. Slope corrections $b$ are then fitted so that the corrected profiles have equal $s$-derivatives at the seam ([:535](../src/app/seam_optimization.py#L535), [:698](../src/app/seam_optimization.py#L698)). Slopes are bounded so that $a + b\,(s-s^{\star})$ stays within the radius limits over the fade width.
+With `match_surface_tangent`, the same profiles are evaluated a small step $\pm h$ away from the seam on each side, giving finite-difference slopes $\partial_s\ell$. Slope corrections $b$ are then fitted so that the corrected profiles have equal $s$-derivatives at the seam ([:535](../src/app/seam_optimization.py#L535), [:698](../src/app/seam_optimization.py#L698)). Slopes are bounded so that $a + b\thinspace (s-s^{\star})$ stays within the radius limits over the fade width.
 
 ### 9.4 Fitting the position
 
@@ -500,17 +592,19 @@ With `optimize_position`, the ring centers (from the same quantile-midpoint esti
 
 Each correction lives in a window of half-width $h = \text{transition}\cdot|a_1 - a_0|$, with transition 0.2, around the seam:
 
-$$f(s) = 1 - S\big(\min(|s-s^{\star}|/h,\,1)\big),\qquad S(t) = 3t^2 - 2t^3.$$
+$$f(s) = 1 - S\big(\min(|s-s^{\star}|/h,\thinspace 1)\big),\qquad S(t) = 3t^2 - 2t^3.$$
 
 Since $S'(0) = S'(1) = 0$, $f$ is C¹ everywhere: it is flat at the seam and flat where it reaches $0$. The geometry factor at source coordinate $s$ is
 
-$$\operatorname{scale}_{uv}(s) = \exp\!\big((a + b\,(s-s^{\star}))\,f(s)\big),\qquad \operatorname{shift}(s) = (t + t'\,(s-s^{\star}))\,f(s).$$
+$$\operatorname{scale}\nolimits_{uv}(s) = \exp\negthinspace \big((a + b\thinspace (s-s^{\star}))\thinspace f(s)\big),\qquad \operatorname{shift}(s) = (t + t'\thinspace (s-s^{\star}))\thinspace f(s).$$
 
 `warp_accessory_queries` ([:1453](../src/app/seam_optimization.py#L1453)) applies the **inverse** to the network queries, in the reverse order of the forward geometry:
 
-$$\hat q_{uv} \leftarrow \hat q_{uv} - \tfrac{\text{shift}}{r},\qquad
+$$
+\hat q_{uv} \leftarrow \hat q_{uv} - \tfrac{\text{shift}}{r},\qquad
 \hat q_{uv} \leftarrow p + \frac{\hat q_{uv} - p}{\text{angular scale}(\theta)},\qquad
-\hat q_{uv} \leftarrow p + (\hat q_{uv} - p)\oslash \operatorname{scale}_{uv}.$$
+\hat q_{uv} \leftarrow p + (\hat q_{uv} - p)\oslash \operatorname{scale}\nolimits_{uv}.
+$$
 
 $\rho_n$ and $\theta$ are then rebuilt. For wrap items the pivot $p$ is the **current tilted, translated axis** rather than the origin. Otherwise a small radius correction would also scale the axis offset and create a large spike.
 
@@ -567,7 +661,7 @@ The pieces of this formula are:
 - $W_i$ is the same seam query warp as the SDF, from `build_seam_plan` on the same `blend_groups` ([agent_3dvec_udf_cut.py:2730](../src/app/agent_3dvec_udf_cut.py#L2730)). For seam-corrected items, the support gate is deferred until after the warp ([agent_3dvec_udf.py:188](../src/app/agent_3dvec_udf.py#L188)). Otherwise valid points would be rejected before the seam correction could map them back.
 - $f_\theta^{\text{UDF}}$ is the UDF network's full output `dist`, which is base plus gated detail (§4.4).
 - $\max(\cdot,0)$ removes small negative outputs. The code never uses the absolute value ([agent_3dvec_udf.py:58](../src/app/agent_3dvec_udf.py#L58)).
-- $\text{supp}_i$ (the support) is the set of points that `localize_samples_adapt` reports as inside. Everything else is **invalid**. Invalid is a separate state; it is not "far from the surface" ([agent_3dvec_udf.py:157](../src/app/agent_3dvec_udf.py#L157)).
+- $\operatorname{supp}\nolimits_i$ (the support) is the set of points that `localize_samples_adapt` reports as inside. Everything else is **invalid**. Invalid is a separate state; it is not "far from the surface" ([agent_3dvec_udf.py:157](../src/app/agent_3dvec_udf.py#L157)).
 
 #### Step 2: which SDF composition steps the UDF also gets
 
@@ -625,7 +719,7 @@ It differs from the SDF composition in three ways:
 2. It is taken only over the owners of the face's own part.
 3. An invalid owner is **never** treated as a large distance.
 
-The third point is the important one. If invalid owners were filled with the far value, $\min$ would still work for "keep", but "remove" would fire wherever the adaptation does not reach. Missing evidence would then become a cut.
+The third point is the important one. If invalid owners were filled with the far value, the min would still work for "keep", but "remove" would fire wherever the adaptation does not reach. Missing evidence would then become a cut.
 
 #### A consequence to keep in mind for the paper
 
@@ -648,7 +742,7 @@ flowchart TD
   F --> ROUTE[0107 route each fused face to a part<br/>nearest aligned SDF part triangle]
   RP --> ROUTE
   ROUTE --> OWN[owners per face:<br/>items of that part whose curve interval covers it]
-  UDFNET[UDF network] --> Q[U_i = UDF at W_i T_i^-1 x<br/>centroid + 3 edge midpoints]
+  UDFNET[UDF network] --> Q[query each owner UDF U_i<br/>at centroid and 3 edge midpoints]
   OWN --> Q
   Q --> ST[per owner: supported / absent / unknown]
   ST --> CONS[combine owners:<br/>keep / remove / unknown]
