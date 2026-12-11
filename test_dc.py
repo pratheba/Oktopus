@@ -47,7 +47,16 @@ def start_test(opt):
     exp_name = 'train'
     #log_path = op.join(root_path, 'results', exp_name)
     data_root = op.join(opt.root_path, config['dataset']['root'])
-    data_path = op.join(data_root, config['dataset']['data_path'])
+    data_list = config['dataset']['data_path']
+    if op.isabs(data_list):
+        data_path = data_list
+    else:
+        candidates = [op.join(data_root, data_list),
+                      op.join(op.dirname(data_root), data_list)]
+        data_path = next((p for p in candidates if op.isfile(p)), candidates[0])
+    if not op.isfile(data_path):
+        raise FileNotFoundError(f'Model list not found: {data_path}')
+    data_path = op.abspath(data_path)
 
     #output_path = op.join(root_path, 'inference', exp_name)
     os.makedirs(output_path, exist_ok=True)
@@ -81,14 +90,17 @@ def start_test(opt):
                 # Multi-object rigging output has no global union SDF grid.
                 geometry_only = True
 
+    if args.operation == 'shape_transform':
+        geometry_only = False
+
     grid_config = {
         'reso': args.resolution,
         'level': 0.,
-        'size': 1.2,
+        'size': args.grid_size,
         'memmap_dir': args.sdf_grid_memmap_dir,
         # action_part_adapt clears the grid itself (and boots does not use
         # the combined accumulator). Avoid a duplicate ~77 GiB write at 2048.
-        'defer_initial_fill': bool(args.sdf_grid_memmap_dir and selected_agent == 'sdf_dc'),
+        'defer_initial_fill': bool(args.sdf_grid_memmap_dir and selected_agent == 'sdf_dc' and args.operation == 'part_adapt'),
         'geometry_only': geometry_only,
     }
 
@@ -200,6 +212,12 @@ def start_test(opt):
         arg['udf_cleanup'] = True
     if getattr(args, 'udf_no_fill_holes', False):
         arg['udf_fill_holes'] = False
+    if args.operation == 'shape_transform':
+        arg['transform_file'] = arg['adapt_file']
+        agent('shape_transform', arg)
+        print('time cost: ', time()-t0)
+        return
+
     agent('part_adapt', arg)
     print('time cost: ', time()-t0)
 ################################################################################
@@ -249,6 +267,11 @@ if __name__ == '__main__':
     p.add_argument('-o', '--out_path', required=True)
     p.add_argument('-s', '--shape_name', required=True)
     p.add_argument('-y', '--test_file', required=True)
+    p.add_argument('--operation', choices=['part_adapt', 'shape_transform'],
+                   default='part_adapt',
+                   help='shape_transform reads a scaling/pose/tilt YAML, not adaptations')
+    p.add_argument('--grid-size', type=float, default=1.2,
+                   help='World-space side length of the extraction cube (increase for 5x stretches)')
     p.add_argument('-r', '--resolution', required=False, type=int, default=64)
     p.add_argument(
         '-a', '--agent',

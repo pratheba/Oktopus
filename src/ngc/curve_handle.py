@@ -73,6 +73,68 @@ class CurveHandle():
         self.core.apply_rotation(anchor, rot)
 
 
+    def stretch(self, scales, coords, anchor="start"):
+        """Axial skeleton scaling (NOT radius scaling).
+
+        ``scales`` gives local *segment-length* multipliers over the original
+        normalized curve coordinate. The mean multiplier on each segment is
+        integrated exactly across piecewise-linear control knots.
+        Radii are left unchanged. Return total new/original length ratio.
+        """
+        scales = np.asarray(scales, dtype=np.float64)
+        coords = np.asarray(coords, dtype=np.float64)
+        if (scales.ndim != 1 or coords.ndim != 1 or
+                scales.size < 2 or scales.shape != coords.shape or
+                not np.all(np.isfinite(scales)) or
+                not np.all(np.isfinite(coords)) or
+                not np.all(scales > 0) or
+                not np.all(np.diff(coords) > 0) or
+                coords[0] < 0 or coords[-1] > 1):
+            raise ValueError(
+                "scaling requires matching 1D coords/scales, at least two "
+                "control points, sorted coords in [0,1], and positive scales"
+            )
+        if anchor not in ("start", "end", "center"):
+            raise ValueError("scaling anchor must be start, end or center")
+
+        points = np.asarray(self.core.key_points, dtype=np.float64)
+        original_ts = np.asarray(self.core.key_ts, dtype=np.float64)
+        if points.shape[0] < 2 or original_ts.shape[0] != points.shape[0]:
+            raise ValueError("Cannot stretch a curve with fewer than two keypoints")
+
+        original_edges = np.diff(points, axis=0)
+        original_length = float(np.linalg.norm(original_edges, axis=1).sum())
+        if original_length <= 1e-12:
+            raise ValueError("Cannot stretch a zero-length skeleton")
+
+        segment_factors = np.empty(points.shape[0] - 1, dtype=np.float64)
+        for i, (start, end) in enumerate(zip(original_ts[:-1], original_ts[1:])):
+            knots = coords[(coords > start) & (coords < end)]
+            nodes = np.r_[start, knots, end]
+            values = np.interp(nodes, coords, scales)
+            if end <= start + 1e-12:
+                segment_factors[i] = np.interp(start, coords, scales)
+            else:
+                segment_factors[i] = float(np.trapezoid(values, nodes) / (end - start)) if hasattr(np, "trapezoid") else float(np.trapz(values, nodes) / (end - start))
+
+        moved = np.empty_like(points)
+        moved[0] = points[0]
+        moved[1:] = points[0] + np.cumsum(original_edges * segment_factors[:, None], axis=0)
+        if anchor == "end":
+            moved += points[-1] - moved[-1]
+        elif anchor == "center":
+            mid = len(points) // 2
+            moved += points[mid] - moved[mid]
+
+        new_length = float(np.linalg.norm(np.diff(moved, axis=0), axis=1).sum())
+        self.core.key_points = moved
+        self.core.flag_points = True
+        self.transform_length_ratio = new_length / original_length
+        print(f"[shape scaling] curve={self.name} anchor={anchor} "
+              f"length {original_length:.6f} -> {new_length:.6f} "
+              f"ratio={self.transform_length_ratio:.4f}")
+        return self.transform_length_ratio
+
     def radius_scaling(self, scales, coords):
         key_radius_scales = np.interp(self.core.key_ts, coords, scales)
         self.core.key_train_radius *= key_radius_scales[:, None]

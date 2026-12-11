@@ -482,35 +482,86 @@ class AgentSDF(AgentBase):
 
                 pbar.update(1)
 
+    @staticmethod
+    def _transform_tile_detail(curve_data, scaling_config, ratio):
+        """Optional separate detail coordinate tiling over a stretched skeleton.
+
+        The base sees the stretched skeleton's ordinary coords; only the
+        detail branch samples the repeated normalized coordinate.
+        """
+        spec = scaling_config.get('detail_tiles', 'auto')
+        tiles = float(ratio if spec == 'auto' else spec)
+        if not np.isfinite(tiles) or tiles <= 0.0:
+            raise ValueError(f"detail_tiles must be positive, got {spec!r}")
+        start = float(scaling_config.get('detail_tile_start', 0.0))
+        end = float(scaling_config.get('detail_tile_end', 1.0))
+        if not (0.0 <= start < end <= 1.0):
+            raise ValueError('detail tile interval must satisfy 0 <= start < end <= 1')
+        s = np.asarray(curve_data['coords'], dtype=np.float64)
+        detail = s.copy()
+        active = (s >= start) & (s <= end)
+        u = (s[active] - start) / (end - start)
+        # Same periodic repetition convention as add_tiled_detail_coords_for_adapt.
+        detail[active] = start + np.mod(u * tiles, 1.0) * (end - start)
+        curve_data['coords_detail'] = detail
+        curve_data['samples_detail'] = np.asarray(curve_data['samples_local']).copy()
+        print(f'[shape detail tile] tiles={tiles:.4f} '
+              f'interval=({start:g},{end:g}) active={int(active.sum())}/{len(s)}')
+        return curve_data
+
     @torch.no_grad()
     def action_shape_transform(self, arg):
-        data_root = arg['data_root']
         output_folder = arg['output_folder']
         os.makedirs(output_folder, exist_ok=True)
-        exp_name = arg['exp_name']
         mc_grid = arg['mc_grid']
         shape_name = arg['shape']
-        
-        handle = self.load_shape_handle(data_root, shape_name)
+        # test_dc.py calls load_data() first: reuse that exact handle and its
+        # learned global curve-ID mapping. The old load_shape_handle() call
+        # omitted the required shape_type argument.
+        if shape_name not in self.handles:
+            raise KeyError(f'Shape {shape_name!r} is not in the loaded dataset')
+        handle = self.handles[shape_name]
         config = utils.load_yaml_file(arg['transform_file'])
+        if not isinstance(config, dict):
+            raise TypeError('Shape transform YAML must contain a mapping')
         config['handle'] = handle
         self.apply_transform(config)
-        out_name = f'{exp_name}_{shape_name}'
-        # cyl_outfolder = op.join(output_folder, 'cylinder')
-        # os.makedirs(cyl_outfolder, exist_ok=True)
-        # handle.export_skeleton_mesh(cyl_outfolder, reso=256)
 
+        # Diagnose clipping: large factors such as 5x may exceed a 1.2 unit grid.
+        grid = mc_grid.grid_config
+        origin = np.asarray(grid['origin'], dtype=np.float64).reshape(3)
+        hi = origin + float(grid['step']) * int(mc_grid.reso)
+        for curve in handle.curves:
+            bmax, bmin = curve.cyl_mesh.calc_bbox()
+            if np.any(np.asarray(bmin) < origin) or np.any(np.asarray(bmax) > hi):
+                print(f'[shape transform WARNING] curve {curve.name}: transformed '
+                      f'support bbox {bmin}..{bmax} exceeds grid {origin}..{hi}; '
+                      'increase --grid-size or the surface may be clipped.')
+
+        scaling_specs = config.get('scaling', {})
         batch_size = 32**3
         for curve in handle.curves:
             key = self.encode_key(shape_name, curve.name)
             curve_data, kidx = curve.filter_grid(mc_grid)
-            
-            vals = self._inference_vals(curve_data, key, batch_size)
+            if len(kidx) == 0:
+                print(f'[shape transform WARNING] no grid samples for curve {curve.name}')
+                continue
+            spec = scaling_specs.get(str(curve.name), {})
+            if bool(spec.get('use_tiled_detail', config.get('use_tiled_detail', False))):
+                curve_data = self._transform_tile_detail(
+                    curve_data, spec, getattr(curve, 'transform_length_ratio', 1.0)
+                )
+                vals, _ = self._inference_vals(
+                    curve_data, key, batch_size=batch_size, transform='stretch'
+                )
+            else:
+                vals, _ = self._inference_vals(curve_data, key, batch_size=batch_size)
             mc_grid.update_grid(vals, kidx, mode='minimum')
 
-        mesh = self.extract_surface_mesh(mc_grid, arg)
-        mesh_file = op.join(output_folder, f'{out_name}.ply')
+        mesh = self.extract_surface_mesh(mc_grid, arg, context='shape_transform')
+        mesh_file = op.join(output_folder, f"{arg['exp_name']}_{shape_name}.ply")
         mesh.export(mesh_file)
+        print(f'[shape transform] exported {mesh_file}')
 
     @torch.no_grad()
     def action_shape_stretch(self, arg):

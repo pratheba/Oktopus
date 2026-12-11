@@ -356,7 +356,7 @@ class Handle():
             curve = self.curve_dict[name]
             scales = np.asarray(val['scales'])
             ts_array = np.asarray(val['coords'])
-            curve.stretch(scales, ts_array)
+            curve.stretch(scales, ts_array, anchor=val.get('anchor', 'start'))
             curve.update()
 
 

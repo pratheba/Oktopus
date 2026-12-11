@@ -54,7 +54,7 @@ class AgentBase():
         self.device = device
 
     def load_data(self, data_root, data_path):
-        shapes = np.loadtxt(op.join(data_root, data_path), dtype=str).tolist()
+        shapes = np.atleast_1d(np.loadtxt(op.join(data_root, data_path), dtype=str)).tolist()
         handles = {}
         feat_dict = {}
         fid = 0
@@ -530,7 +530,7 @@ class AgentBase():
         curve_data['curve_idx'] = self.feat_dict[key]
 
         with torch.no_grad():
-            vals, vals_base = self.model.inference(curve_data)
+            vals, vals_base = self.model.inference(curve_data, transform=transform)
             vals = vals.squeeze()
             vals_base = vals_base.squeeze()
             vals = vals.detach().cpu().numpy()
