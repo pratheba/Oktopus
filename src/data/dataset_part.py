@@ -4,8 +4,53 @@ import numpy as np
 import trimesh
 
 import os.path as op
+from pathlib import Path
 from torch.utils.data import Dataset
 from ngc import Handle
+
+
+# src/data/dataset_part.py -> project root
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def resolve_dataset_root(path_spec):
+    """Use a YAML dataset root, relative to Oktopus when not absolute."""
+    path = Path(path_spec).expanduser()
+    if not path.is_absolute():
+        path = _PROJECT_ROOT / path
+    path = path.resolve()
+    if not path.is_dir():
+        raise FileNotFoundError(
+            f"Dataset root does not exist: {path}. "
+            "Expected Pack3MDataset/SDF or Pack3MDataset/UDF."
+        )
+    return path
+
+
+def resolve_model_list(root_path, data_path, dataset_root=None):
+    """Match the model-list lookup used by the SDF/UDF preprocessors.
+
+    Samples/handles remain under root_path/<model>; the shared dataset_root
+    is consulted ONLY for the list of models, never for training samples.
+    """
+    root_path = Path(root_path).resolve()
+    shared_root = (Path(dataset_root).expanduser().resolve()
+                   if dataset_root is not None else root_path.parent)
+    requested = Path(data_path).expanduser()
+    if requested.is_absolute():
+        candidates = [requested]
+    else:
+        candidates = [root_path / requested,
+                      shared_root / requested,
+                      _PROJECT_ROOT / requested,
+                      Path.cwd() / requested]
+    for path in candidates:
+        if path.is_file():
+            return path.resolve()
+    raise FileNotFoundError(
+        f"Model list {data_path!r} could not be found. Tried: "
+        + ", ".join(str(path) for path in candidates)
+    )
 
 class NGCDataset(Dataset):
     """
@@ -14,15 +59,22 @@ class NGCDataset(Dataset):
     """
     def __init__(self, arg):
         super(NGCDataset, self).__init__()
-        self.root_path = arg['root']
+        self.root_path = str(resolve_dataset_root(arg['root']))
 
         self.mode = arg['mode']
         self.n_sample = arg['n_sample'] # default 1024
         self.n_surface_sample = self.n_sample * 2 #arg['n_surface_sample'] # default 2048
         self.input_data_path = arg['data_path']
 
-        self.data_name_type = np.loadtxt(
-            op.join(self.root_path, self.input_data_path), dtype=str).tolist()
+        model_list = resolve_model_list(
+            self.root_path, self.input_data_path, arg.get('dataset_root')
+        )
+        print(f"[training dataset] root={self.root_path} list={model_list}")
+        self.data_name_type = np.atleast_1d(
+            np.loadtxt(model_list, dtype=str)
+        ).tolist()
+        if not self.data_name_type:
+            raise ValueError(f"Model list is empty: {model_list}")
 
         self.data_names = []
         self.shape_type = []
@@ -62,6 +114,12 @@ class NGCDataset(Dataset):
             item_path = op.join(self.root_path, name)
             #handle_path = op.join(item_path, 'handle', 'std_handle.pkl')
             handle_path = op.join(item_path, 'handle', 'std_handle.npz')
+            if not op.isfile(handle_path):
+                raise FileNotFoundError(
+                    f"Missing handle: {handle_path}. "
+                    "The handle must be under SDF/<model>/handle or "
+                    "UDF/<model>/handle, matching dataset.root."
+                )
             print(handle_path)
             handle = Handle()
             handle.load(handle_path, shape_type)
@@ -97,6 +155,12 @@ class NGCDataset(Dataset):
         data_path = op.join(item_path, self.data_path, self.file_name)
         #print("data path = ", data_path)
 
+        if not op.isfile(data_path):
+            raise FileNotFoundError(
+                f"Missing training samples: {data_path}. "
+                f"Expected {self.file_name} under {self.root_path}/<model>/"
+                f"{self.data_path}/. Check that preprocessing finished."
+            )
         with open(data_path, 'rb') as f:
             data = pickle.load(f)
         

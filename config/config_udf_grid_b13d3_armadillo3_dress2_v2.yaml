@@ -57,7 +57,7 @@ training:
 
 
 dataset:
-  root: /fast/pselvaraju/Oktopus_now/Pack3MDataset/UDF
+  root: Pack3MDataset/UDF
   type: NGCDataset
   num_batch: 200
   file_name: udf_samples.pkl   # was sdf_samples.pkl
