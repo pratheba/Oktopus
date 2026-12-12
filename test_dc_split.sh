@@ -10,15 +10,15 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 export PATH="$PATH:/usr/bin"
 
 # ======================== EDIT THESE SETTINGS =========================
-CASE="dec02_adapt_devil_puffer"
+CASE="nov25_adapt_trex1_puffer"
 ADAPTATIONS_YAML="exp/train/manipulation/common/${CASE}.yaml"
 SDF_FIXED_YAML="exp/train/manipulation/fixed/sdf.yaml"
 SDF_COMBINED_YAML="exp/train/manipulation/sdf/${CASE}_sdf_optimization.yaml"
 SDF_SETTINGS_KEY="$CASE"   # key inside fixed/sdf.yaml; independent of filenames
-SDF_NETWORK_CONFIG="config/config_grid_b13d3_devil_puffer.yaml"  # trained model (-c)
+SDF_NETWORK_CONFIG="config/config_grid_b13d3_trex1_puffer.yaml"  # trained model (-c)
 
-RESOLUTION=128
-OUT="adapt_devil_puffer_sdf_r${RESOLUTION}"          # unique SDF output run name
+RESOLUTION=256
+OUT="adapt_trex1_puffer_sdf_r${RESOLUTION}"          # unique SDF output run name
 CHECKPOINT="final"
 DRY_RUN=0                               # 1 = print command; 0 = run
 EXPECT_FUSED=1                           # 1 = require fused exterior for direct UDF
