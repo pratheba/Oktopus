@@ -719,7 +719,7 @@ class AgentSDF(AgentBase):
                 )
             else:
                 vals, _ = self._inference_vals(curve_data, key, batch_size=batch_size)
-            mc_grid.update_grid(vals, kidx, mode='minimum')
+            mc_grid.update_grid(vals, kidx, mode='minimum', mark=True)
 
         mesh = self.extract_surface_mesh(mc_grid, arg, context='shape_transform')
         mesh_file = op.join(output_folder, f"{arg['exp_name']}_{shape_name}.ply")
