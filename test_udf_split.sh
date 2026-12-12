@@ -10,17 +10,17 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 export PATH="$PATH:/usr/bin"
 
 # ======================== EDIT THESE SETTINGS =========================
-CASE="dec02_adapt_devil_puffer"
+CASE="nov25_adapt_trex1_puffer"
 ADAPTATIONS_YAML="exp/train/manipulation/common/${CASE}.yaml" # SAME as SDF
 UDF_FIXED_YAML="exp/train/manipulation/fixed/udf.yaml"
 UDF_COMBINED_YAML="exp/train/manipulation/${CASE}_udf_optimization.yaml"
 UDF_SETTINGS_KEY=""   # empty = defaults only; optionally choose a named case_overrides profile
-UDF_NETWORK_CONFIG="config/config_udf_grid_b13d3_devil_puffer.yaml" # trained UDF model
+UDF_NETWORK_CONFIG="config/config_udf_grid_b13d3_trex1_puffer.yaml" # trained UDF model
 
 
-RESOLUTION=256
-SDF_RUN="adapt_devil_puffer_sdf_r${RESOLUTION}"   # the EXACT completed SDF output run
-OUT="adapt_devil_puffer_sdf_r${RESOLUTION}_udf_mutliband" # preserve the current output run name
+RESOLUTION=128
+SDF_RUN="adapt_trex1_puffer_sdf_r${RESOLUTION}"   # the EXACT completed SDF output run
+OUT="adapt_trex1_puffer_sdf_r${RESOLUTION}_udf_mutliband" # preserve the current output run name
 CHECKPOINT="final"
 DRY_RUN=0                             # 1 = print command; 0 = run
 MODEL_SIZE="4M"
@@ -36,7 +36,7 @@ OUT="${UDF_OUT_OVERRIDE:-$OUT}"
 # the UDF-only mesh + neighborhood growth (as validated at r256).
 CUT_MODE="${CUT_MODE:-multiband_support}"  # direct | multiband_support
 # UDF-only run name is inferred from this CASE + chosen RESOLUTION.
-# For devil puffer r256 -> devil_puffer_udf_only_r256.
+# For trex1 puffer r256 -> trex1_puffer_udf_only_r256.
 UDF_ONLY_RUN="${UDF_ONLY_RUN:-${CASE#*_adapt_}_udf_only_r${RESOLUTION}}"
 UDF_ONLY_ROOT="${UDF_ONLY_ROOT:-}"  # empty = inference/$MODEL_SIZE/$UDF_ONLY_RUN/$SHAPE
 AUTO_UDF_ONLY="${AUTO_UDF_ONLY:-1}" # generate missing UDF-only evidence automatically
