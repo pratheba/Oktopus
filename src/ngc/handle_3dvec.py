@@ -350,14 +350,73 @@ class Handle():
             curve.set_resamples(sk['vertices'], z_axis)
             curve.update()
     
+    def resolve_scaling_specs(self, scaling):
+        """Resolve one scaling YAML against THIS shape's curves.
+
+        ``default`` (or ``*``) applies to every curve. Optional entries may
+        identify a curve by its actual name ("shaft" / "0_shaft"), by
+        ``<index>_<name>`` ("0_shaft"), or by index ("0"). Exact names
+        have precedence over prefixed names and numeric indexes.
+
+        This permits the same YAML to work with one-, two-, or three-curve
+        boots as well as two-wing shapes. No entry is created for a curve
+        that does not exist in the currently loaded handle.
+        """
+        if not isinstance(scaling, dict):
+            raise TypeError("scaling must be a YAML mapping")
+        default = scaling.get('default', scaling.get('*', None))
+        if default is not None and not isinstance(default, dict):
+            raise TypeError("scaling.default must be a YAML mapping")
+        entries = {str(key): value for key, value in scaling.items()
+                   if str(key) not in ('default', '*')}
+        resolved = {}
+        used = set()
+        for pos, curve in enumerate(self.curves):
+            name = str(curve.name)
+            idx = int(getattr(curve, 'idx', pos))
+            # Lowest precedence first. An explicit curve name always wins.
+            aliases = [str(pos), str(idx), f'{pos}_{name}', f'{idx}_{name}', name]
+            # When the handle contains the prefix as part of curve.name,
+            # exact name is preferred automatically.
+            chosen = None
+            for alias in aliases:
+                if alias in entries:
+                    chosen = alias
+            if default is None and chosen is None:
+                continue
+            spec = dict(default or {})
+            if chosen is not None:
+                override = entries[chosen]
+                if not isinstance(override, dict):
+                    raise TypeError(f"scaling entry {chosen!r} must be a mapping")
+                spec.update(override)
+                used.add(chosen)
+            if 'scales' not in spec or 'coords' not in spec:
+                raise ValueError(f"Missing scales/coords for curve {name!r}")
+            resolved[name] = spec
+            print(f'[shape scaling config] id={idx} name={name!r} '
+                  f'profile={chosen or "default"}')
+
+        unused = sorted(set(entries) - used)
+        if unused:
+            print(f'[shape scaling config WARNING] no matching curve in this '
+                  f'shape for YAML entries: {unused}')
+        if scaling and not resolved:
+            raise ValueError('No scaling entry matches any curve in this handle; '
+                             f'available curves: {[c.name for c in self.curves]}')
+        return resolved
+
     def apply_scaling(self, arg):
-        print(self.curve_dict.keys())
-        for name, val in arg.items():
-            curve = self.curve_dict[name]
-            scales = np.asarray(val['scales'])
-            ts_array = np.asarray(val['coords'])
-            curve.stretch(scales, ts_array, anchor=val.get('anchor', 'start'))
+        resolved = self.resolve_scaling_specs(arg)
+        for curve in self.curves:
+            spec = resolved.get(str(curve.name))
+            if spec is None:
+                continue
+            curve.stretch(np.asarray(spec['scales']),
+                          np.asarray(spec['coords']),
+                          anchor=spec.get('anchor', 'start'))
             curve.update()
+        return resolved
 
 
     def apply_stretch(self, arg):

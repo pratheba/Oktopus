@@ -1,0 +1,31 @@
+# Standalone SDF shape transform (not avatar adaptation).
+# The default profile applies to ALL curves in the loaded shape, whether:
+#   boots with 1 curve:    0_boots
+#   boots with 2 curves:  0_shaft, 1_foot
+#   boots with 3 curves:  0_shaft, 1_heel, 2_foot
+#   wings with 2 curves:  0_r_wing, 1_l_wing
+# No assumption is made about the number or names of skeletons.
+scaling:
+  default:
+    # Local axial length multipliers (>1 extend, <1 shrink); NOT radius.
+    scales: [1.0, 2.0, 5.0]
+    coords: [0.0, 0.7, 1.0]
+    anchor: start
+
+    # Stretch the base and tile details along the transformed skeleton.
+    use_tiled_detail: true
+    detail_tiles: auto
+    detail_tile_start: 0.0
+    detail_tile_end: 1.0
+
+  # Optional individual overrides (only when the named curve exists):
+  # '0_shaft':
+  #   scales: [1.0, 1.2, 1.8]
+  # '1_heel':
+  #   scales: [1.0, 1.0, 1.0]
+  # '0_r_wing':
+  #   anchor: end
+  # '1_l_wing':
+  #   anchor: end
+  # '0':
+  #   scales: [1.0, 1.5, 2.0]

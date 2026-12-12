@@ -538,7 +538,9 @@ class AgentSDF(AgentBase):
                       f'support bbox {bmin}..{bmax} exceeds grid {origin}..{hi}; '
                       'increase --grid-size or the surface may be clipped.')
 
-        scaling_specs = config.get('scaling', {})
+        # Same per-curve mapping used by Handle.apply_scaling; do not rely on
+        # YAML keys matching curve.name exactly for detail tiling.
+        scaling_specs = handle.resolve_scaling_specs(config.get('scaling', {}))
         batch_size = 32**3
         for curve in handle.curves:
             key = self.encode_key(shape_name, curve.name)
