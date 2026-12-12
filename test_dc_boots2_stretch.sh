@@ -1,48 +1,83 @@
 #!/usr/bin/env bash
-# Oktopus SDF inference from:
-#   (1) ADAPTATIONS_YAML   <- YOU EDIT THIS FILE (any filename)
-#   (2) SDF_FIXED_YAML    <- fixed settings (file selected explicitly)
-#   (3) SDF_COMBINED_YAML <- output path (selected explicitly)
-# Separately, SDF_NETWORK_CONFIG points to the TRAINED SDF MODEL config (-c).
-# Run from your repository root: bash test_dc_split.sh
+# Oktopus: transform one learned accessory shape (axial stretch/shrink + detail tiling).
+# This is NOT avatar adaptation; do not merge common/fixed YAMLs or require fused meshes.
+# Run from anywhere: bash test_dc_boots2_stretch_fixed.sh
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 export PATH="$PATH:/usr/bin"
 
-# ======================== EDIT THESE SETTINGS =========================
-CASE="dec11_adapt_boots2"
-TRANSFORMATION_YAML="exp/train/manipulation/common/${CASE}.yaml"
-SDF_FIXED_YAML="exp/train/manipulation/fixed/sdf.yaml"
-SDF_COMBINED_YAML="exp/train/manipulation/sdf/${CASE}_sdf_optimization.yaml"
-SDF_SETTINGS_KEY="$CASE"   # key inside fixed/sdf.yaml; independent of filenames
-SDF_NETWORK_CONFIG="config/config_grid_b13d3_boots2.yaml"  # trained model (-c)
+# ========================== EDIT THESE SETTINGS =============================
+SDF_NETWORK_CONFIG="config/config_grid_b13d3_boots2.yaml"  # trained SDF checkpoint config
+TRANSFORMATION_YAML="exp/train/manipulation/dec11_adapt_boots_sdf_optimization.yaml"
 
-RESOLUTION=128
-OUT="adapt_boots2_sdf_r${RESOLUTION}"          # unique SDF output run name
-CHECKPOINT="final"
-DRY_RUN=0                               # 1 = print command; 0 = run
-EXPECT_FUSED=1                           # 1 = require fused exterior for direct UDF
+# Set to the exact shape name from the model's dataset list, e.g. boots_2_v1.
+# "auto" works only if that list contains one unique shape.
+SHAPE_NAME="${SHAPE_NAME:-auto}"
 
-DCSDD_REPO="third_party/dcsdd"
-SCRATCH_DIR="logs"
-OUTER_ITERS=5
-INNER_ITERS=3
-# ======================================================================
+RESOLUTION="${RESOLUTION:-128}"
+GRID_SIZE="${GRID_SIZE:-3.0}"                 # extraction cube side length; adjust for long stretches
+OUT="${OUT:-boots2_stretch_r${RESOLUTION}}"
+CHECKPOINT="${CHECKPOINT:-final}"
+DRY_RUN="${DRY_RUN:-0}"                        # 1: show command without GPU inference
+AGENT="${AGENT:-sdf}"                          # sdf (simplest) or sdf_dc (same shape_transform action)
+SURFACE_EXTRACTION="${SURFACE_EXTRACTION:-mc}"
+# =============================================================================
 
-# No case matching or filename-derived configuration selection.
 [[ "$DRY_RUN" == 0 || "$DRY_RUN" == 1 ]] || { echo 'DRY_RUN must be 0 or 1' >&2; exit 2; }
-[[ "$EXPECT_FUSED" == 0 || "$EXPECT_FUSED" == 1 ]] || { echo 'EXPECT_FUSED must be 0 or 1' >&2; exit 2; }
+[[ "$AGENT" == sdf || "$AGENT" == sdf_dc ]] || { echo 'AGENT must be sdf or sdf_dc' >&2; exit 2; }
 [[ -n "$OUT" && "$OUT" != */* && "$OUT" != '.' && "$OUT" != '..' ]] || {
-  echo 'OUT must be a single run name (not a path)' >&2; exit 2;
+  echo 'OUT must be a single run name, not a path' >&2; exit 2;
 }
-[[ "$(dirname "$SDF_COMBINED_YAML")" == "exp/train/manipulation/sdf" ]] || {
-  echo 'SDF_COMBINED_YAML must be under exp/train/manipulation/sdf/ for test_dc.py' >&2; exit 2;
-}
-for path in "$ADAPTATIONS_YAML" "$SDF_FIXED_YAML" "tools/build_split_manipulation.py" "$SDF_NETWORK_CONFIG"; do
+[[ "$RESOLUTION" =~ ^[0-9]+$ && "$RESOLUTION" -ge 2 ]] || { echo 'RESOLUTION must be >= 2' >&2; exit 2; }
+
+for path in "$SDF_NETWORK_CONFIG" "$TRANSFORMATION_YAML" test_dc.py; do
   [[ -f "$path" ]] || { echo "Missing required file: $path" >&2; exit 2; }
 done
 
-# For actual GPU runs, initialize the same cluster environment as your original script.
+# Select a single shape from the trained model's data list, or validate SHAPE_NAME.
+# Supports both Pack3MDataset/SDF/<list> and Pack3MDataset/<list>.
+# Avoid relying on shape names or counts (boots can contain 1, 2, or 3 curves).
+PYTHON="$(command -v python3)" || { echo 'python3 is unavailable' >&2; exit 2; }
+SHAPE_NAME="$($PYTHON - "$SDF_NETWORK_CONFIG" "$SHAPE_NAME" <<'PY'
+import sys
+from pathlib import Path
+import yaml
+
+config_file, requested = sys.argv[1:]
+with open(config_file, encoding='utf-8') as fp:
+    cfg = yaml.safe_load(fp)
+ds = cfg['dataset']
+root = Path(ds['root']).expanduser()
+if not root.is_absolute():
+    root = Path.cwd() / root
+p = Path(ds['data_path']).expanduser()
+candidates = [p] if p.is_absolute() else [root / p, root.parent / p]
+found = next((candidate for candidate in candidates if candidate.is_file()), None)
+if found is None:
+    raise SystemExit('Model list not found. Checked: ' + ', '.join(map(str, candidates)) +
+                     '\nUpdate dataset.root / dataset.data_path in ' + config_file)
+shapes = []
+for line in found.read_text(encoding='utf-8').splitlines():
+    line = line.split('#', 1)[0].strip()
+    if line:
+        name = line.split()[0].split('|', 1)[0]
+        if name not in shapes:
+            shapes.append(name)
+if not shapes:
+    raise SystemExit('No shapes found in model list: ' + str(found))
+if requested == 'auto':
+    if len(shapes) != 1:
+        raise SystemExit('Model list has multiple shapes: ' + ', '.join(shapes) +
+                         '\nSet SHAPE_NAME=<exact_name> before running this script.')
+    requested = shapes[0]
+if requested not in shapes:
+    raise SystemExit('SHAPE_NAME=' + repr(requested) + ' not found in ' + str(found) +
+                     '\nAvailable shapes: ' + ', '.join(shapes))
+print(requested)
+PY
+)"
+
+# Initialize the cluster's CUDA/Conda environment only for a real run.
 if [[ "$DRY_RUN" == 0 && "${SKIP_CLUSTER_ENV:-0}" != 1 ]]; then
   if ! type module &>/dev/null && [[ -f /etc/profile.d/modules.sh ]]; then
     source /etc/profile.d/modules.sh
@@ -51,7 +86,7 @@ if [[ "$DRY_RUN" == 0 && "${SKIP_CLUSTER_ENV:-0}" != 1 ]]; then
     module load cuda/12.4
     module load gcc/9
   else
-    echo "WARNING: 'module' is unavailable; using current environment." >&2
+    echo "WARNING: 'module' unavailable; using current environment." >&2
   fi
   if [[ "${CONDA_DEFAULT_ENV:-}" != oktopus ]]; then
     CONDA_SH="/home/pselvaraju/miniforge3/etc/profile.d/conda.sh"
@@ -60,74 +95,43 @@ if [[ "$DRY_RUN" == 0 && "${SKIP_CLUSTER_ENV:-0}" != 1 ]]; then
     conda activate oktopus
   fi
 fi
-PYTHON="$(command -v python3)" || { echo 'python3 is unavailable' >&2; exit 2; }
+PYTHON="$(command -v python3)"
 
-# Explicit paths are the entire contract. No --case and no --stage.
-info=$("$PYTHON" tools/build_split_manipulation.py \
-  --adaptations "$ADAPTATIONS_YAML" \
-  --fixed "$SDF_FIXED_YAML" \
-  --output "$SDF_COMBINED_YAML" \
-  --settings-key "$SDF_SETTINGS_KEY" --print-info)
-IFS='|' read -r BUILT_SOURCE SHAPE BUILT_FILENAME FP <<< "$info"
-[[ "$BUILT_FILENAME" == "$(basename "$SDF_COMBINED_YAML")" && -n "$SHAPE" && -n "$FP" ]] || {
-  echo 'ERROR: combined YAML generator returned unexpected output' >&2; exit 2
+# test_dc.py resolves -y relative to exp/train/manipulation/.
+TRANSFORM_RELATIVE="${TRANSFORMATION_YAML#exp/train/manipulation/}"
+[[ "$TRANSFORM_RELATIVE" != "$TRANSFORMATION_YAML" ]] || {
+  echo 'TRANSFORMATION_YAML must be under exp/train/manipulation/' >&2; exit 2;
 }
-[[ -f "$SDF_COMBINED_YAML" ]] || { echo "Missing combined SDF YAML: $SDF_COMBINED_YAML" >&2; exit 2; }
 
-# Inspect the stage-specific options from the assembled SDF YAML.
-settings=$("$PYTHON" - "$SDF_COMBINED_YAML" "$EXPECT_FUSED" <<'PY'
-import sys, yaml
-filename, expect = sys.argv[1:]
-with open(filename, encoding='utf-8') as f:
-    data = yaml.safe_load(f)
-if expect == '1' and data.get('sdf_fused_exterior_0087') is not True:
-    raise SystemExit('ERROR: EXPECT_FUSED=1 requires sdf_fused_exterior_0087: true in fixed SDF settings')
-keys = ('dcsdd_bounded_filtering', 'dcsdd_fast_bbox_marking',
-        'dcsdd_crop_grid', 'sdf_localize_after_gate', 'sdf_fused_exterior_0087')
-print('|'.join('true' if data.get(key, False) else 'false' for key in keys))
-PY
+cmd=("$PYTHON" test_dc.py
+  -a "$AGENT"
+  -c "$SDF_NETWORK_CONFIG"
+  -o "$OUT"
+  -s "$SHAPE_NAME"
+  -y "$TRANSFORM_RELATIVE"
+  -r "$RESOLUTION"
+  -ckpt "$CHECKPOINT"
+  --operation shape_transform
+  --surface-extraction "$SURFACE_EXTRACTION"
+  --grid-size "$GRID_SIZE"
 )
-IFS='|' read -r BOUND FAST CROP AFTER FUSED <<< "$settings"
 
-printf '\n[SDF] Editable YAML:       %s\n' "$ADAPTATIONS_YAML"
-printf '[SDF] Fixed SDF YAML:      %s (profile %s)\n' "$SDF_FIXED_YAML" "$SDF_SETTINGS_KEY"
-printf '[SDF] Combined YAML (-y):  %s\n' "$SDF_COMBINED_YAML"
-printf '[SDF] Model config (-c):   %s\n' "$SDF_NETWORK_CONFIG"
-printf '[SDF] Shape: %-19s Output: %s  Resolution: %s\n' "$SHAPE" "$OUT" "$RESOLUTION"
-printf '[SDF] Fingerprint: %s\n' "$FP"
+printf '[STRETCH] Shape:       %s\n' "$SHAPE_NAME"
+printf '[STRETCH] Model config:%s\n' " $SDF_NETWORK_CONFIG"
+printf '[STRETCH] YAML:        %s\n' "$TRANSFORMATION_YAML"
+printf '[STRETCH] Resolution:  %s  Grid size: %s\n' "$RESOLUTION" "$GRID_SIZE"
+printf '[STRETCH] Command:'; printf ' %q' "${cmd[@]}"; printf '\n'
 
-cmd=("$PYTHON" test_dc.py -c "$SDF_NETWORK_CONFIG" -o "$OUT"
-     -s "$SHAPE" -y "${SDF_COMBINED_YAML#exp/train/manipulation/}" -r "$RESOLUTION"
-     -ckpt "$CHECKPOINT" -a sdf_dc
-     --dcsdd-repo "$DCSDD_REPO" --dcsdd-methods ours
-     --dcsdd-outer-iters "$OUTER_ITERS" --dcsdd-inner-iters "$INNER_ITERS"
-     --dcsdd-mu 0.5 --dcsdd-dc-weight 0.4 --dcsdd-verbose
-     --sdf-grid-memmap-dir "$SCRATCH_DIR" --surface-extraction ours
-     --dcsdd-filter-batch-size 262144)
-[[ "$BOUND" == true ]] && cmd+=(--dcsdd-bounded-filtering)
-[[ "$FAST" == true ]] && cmd+=(--dcsdd-fast-bbox-marking)
-[[ "$CROP" == true ]] && cmd+=(--dcsdd-crop-grid)
-[[ "$AFTER" == true ]] && cmd+=(--sdf-localize-after-gate)
-
-printf '[SDF] Command:'; printf ' %q' "${cmd[@]}"; printf '\n'
 if [[ "$DRY_RUN" == 1 ]]; then
-  echo '[SDF] DRY_RUN=1; model inference was not started.'
+  echo '[STRETCH] DRY_RUN=1; model inference was not started.'
   exit 0
 fi
-[[ -d "$DCSDD_REPO" ]] || { echo "DCSDD repo missing: $DCSDD_REPO" >&2; exit 2; }
-mkdir -p "$SCRATCH_DIR"
 "${cmd[@]}"
 
-if [[ "$FUSED" == true ]]; then
-  base="inference/4M/$OUT/$SHAPE"
-  [[ -s "$base/riggable_fused_sdf_exterior.ply" ]] || {
-    echo "Fused SDF mesh missing: $base/riggable_fused_sdf_exterior.ply" >&2; exit 3;
-  }
-  [[ -s "$base/root_leaves_ownership.json" ]] || {
-    echo "Ownership manifest missing: $base/root_leaves_ownership.json" >&2; exit 3;
-  }
-  [[ -d "$base/riggable_parts" ]] || {
-    echo "Riggable parts missing: $base/riggable_parts" >&2; exit 3;
-  }
-  echo "[SDF SUCCESS] Fused output: $base"
+result="inference/4M/$OUT/$SHAPE_NAME/adapt_${SHAPE_NAME}.ply"
+if [[ -s "$result" ]]; then
+  echo "[STRETCH SUCCESS] Final transformed SDF mesh: $result"
+else
+  echo "[STRETCH WARNING] Expected mesh not found at: $result" >&2
+  echo 'Check test_dc.py output for its actual export path.' >&2
 fi
