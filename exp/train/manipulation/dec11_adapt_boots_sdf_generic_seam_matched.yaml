@@ -1,0 +1,24 @@
+# Standalone accessory transform: keep the original generic scaling profile.
+# Applies to every curve in boots / wings unless overridden.
+# The length multipliers [1, 2, 5] create a smooth, nonuniform stretch;
+# 'auto' computes the detail repeat count from the EFFECTIVE length ratio.
+scaling:
+  default:
+    coords: [0.0, 0.7, 1.0]
+    scales: [1.0, 2.0, 5.0]
+    anchor: start
+
+    use_tiled_detail: true
+    detail_tile_region: auto   # ORIGINAL material-coordinate stretch region(s)
+    detail_tiles: auto         # local new/original length ratio
+
+    inverse_stretch_base: true
+    detail_seam_match: true
+    detail_seam_width: 0.08
+    detail_boundary_blend: 0.15
+
+  # Optional named curve overrides. Set BOTH coords and scales when changing
+  # the number of knots. Other curve names / indices are resolved by Handle.
+  # 0_shaft:
+  #   coords: [0.0, 0.3, 0.35, 0.45, 0.5, 1.0]
+  #   scales: [1.0, 1.0, 2.0, 2.0, 1.0, 1.0]

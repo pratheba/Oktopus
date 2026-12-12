@@ -1,45 +1,29 @@
-# Single-shape axial scaling: scales > 1 extend, 0 < scales < 1 shrink.
-# detail_tiles: auto repeats detail in proportion to the new/original curve length.
+# Standalone accessory transformation (not avatar adaptation).
+# Any curve not listed below remains unchanged. This works with 1-, 2-, or
+# 3-skeleton boots, and can be adapted to wings with 0_r_wing/1_l_wing.
 scaling:
-  '1':
-    scales:
-    - 1
-    - 2
-    - 5
-    coords:
-    - 0.0
-    - 0.7
-    - 1.0
+  # The default leaves all other curves unchanged, including detail.
+  default:
+    coords: [0.0, 1.0]
+    scales: [1.0, 1.0]
     anchor: start
-    use_tiled_detail: true
-    detail_tiles: auto
-    detail_tile_start: 0.0
-    detail_tile_end: 1.0
-  '2':
-    scales:
-    - 1
-    - 2
-    - 5
-    coords:
-    - 0.0
-    - 0.7
-    - 1.0
+    use_tiled_detail: false
+
+  # Only the middle portion of the shaft is stretched. Curve lookup accepts
+  # index-prefixed names (0_shaft) and also resolves a handle named shaft.
+  0_shaft:
+    coords: [0.0, 0.3, 0.35, 0.45, 0.5, 1.0]
+    scales: [1.0, 1.0, 2.0, 2.0, 1.0, 1.0]
     anchor: start
+
     use_tiled_detail: true
-    detail_tiles: auto
-    detail_tile_start: 0.0
-    detail_tile_end: 1.0
-  '3':
-    scales:
-    - 1
-    - 2
-    - 5
-    coords:
-    - 0.0
-    - 0.7
-    - 1.0
-    anchor: start
-    use_tiled_detail: true
-    detail_tiles: auto
-    detail_tile_start: 0.0
-    detail_tile_end: 1.0
+    detail_tile_region: auto    # derive ORIGINAL region 0.3..0.5 from scales
+    detail_tiles: auto         # ratio within region, not whole-shaft ratio
+    inverse_stretch_base: true # transport coarse field through local stretch
+    detail_seam_match: true    # C0/C1 smooth repeated residual, plus band edges
+    detail_seam_width: 0.08    # overlap width as a fraction of ONE detail tile
+    detail_boundary_blend: 0.15 # fade tiled -> native over 15% of one tile
+
+# For wings, add overrides for 0_r_wing and 1_l_wing as needed.
+# For a specific original interval, replace "auto" with [0.3, 0.5].
+# Do not use legacy detail_tile_start/end with detail_tile_region.

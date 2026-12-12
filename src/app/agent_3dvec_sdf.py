@@ -483,30 +483,190 @@ class AgentSDF(AgentBase):
                 pbar.update(1)
 
     @staticmethod
-    def _transform_tile_detail(curve_data, scaling_config, ratio):
-        """Optional separate detail coordinate tiling over a stretched skeleton.
+    def _shape_scaling_intervals(spec, atol=1e-8):
+        """Connected ORIGINAL-coordinate bands whose axial scale differs from 1.
 
-        The base sees the stretched skeleton's ordinary coords; only the
-        detail branch samples the repeated normalized coordinate.
+        Piecewise-linear scaling is nonidentity on an interval whenever at
+        least one of its endpoint control factors is not 1. Adjacent active
+        intervals are merged, preserving independently stretched regions.
+        """
+        knots = np.asarray(spec['coords'], dtype=np.float64)
+        scales = np.asarray(spec['scales'], dtype=np.float64)
+        if knots.ndim != 1 or scales.shape != knots.shape or knots.size < 2:
+            raise ValueError('scaling coords/scales must be matching arrays')
+        if not (np.all(np.isfinite(knots)) and np.all(np.isfinite(scales))
+                and np.all(np.diff(knots) > 0) and np.all(scales > 0)
+                and knots[0] >= 0 and knots[-1] <= 1):
+            raise ValueError('invalid axial scaling coords/scales')
+        active = ((np.abs(scales[:-1] - 1) > atol) |
+                  (np.abs(scales[1:] - 1) > atol))
+        regions = []
+        for i in np.flatnonzero(active):
+            lo, hi = float(knots[i]), float(knots[i + 1])
+            if regions and np.isclose(regions[-1][1], lo, atol=1e-12):
+                regions[-1] = (regions[-1][0], hi)
+            else:
+                regions.append((lo, hi))
+        return regions
+
+    @staticmethod
+    def _transform_tile_detail(curve_data, scaling_config, ratio, curve=None):
+        """Change only detail coords; keep base geometry/model inputs intact.
+
+        Legacy (detail_tile_region omitted): explicit tile_start/end are in
+        TRANSFORMED normalized coordinates, as in the original patch.
+
+        detail_tile_region: auto: find the nonidentity ORIGINAL scaling bands,
+        map each to the transformed arc-length domain, and repeat details with
+        the actual *local* new/original arc-length ratio. Outside the bands,
+        invert the material-coordinate mapping so detail stays attached to the
+        original curve rather than sliding when the overall length changes.
         """
         spec = scaling_config.get('detail_tiles', 'auto')
-        tiles = float(ratio if spec == 'auto' else spec)
-        if not np.isfinite(tiles) or tiles <= 0.0:
-            raise ValueError(f"detail_tiles must be positive, got {spec!r}")
-        start = float(scaling_config.get('detail_tile_start', 0.0))
-        end = float(scaling_config.get('detail_tile_end', 1.0))
-        if not (0.0 <= start < end <= 1.0):
-            raise ValueError('detail tile interval must satisfy 0 <= start < end <= 1')
         s = np.asarray(curve_data['coords'], dtype=np.float64)
         detail = s.copy()
-        active = (s >= start) & (s <= end)
-        u = (s[active] - start) / (end - start)
-        # Same periodic repetition convention as add_tiled_detail_coords_for_adapt.
-        detail[active] = start + np.mod(u * tiles, 1.0) * (end - start)
+        region_mode = scaling_config.get('detail_tile_region', None)
+
+        if region_mode is not None:
+            if curve is None or not hasattr(curve, 'transform_original_ts'):
+                raise ValueError('detail_tile_region requires a scaled CurveHandle')
+            if ('detail_tile_start' in scaling_config or
+                    'detail_tile_end' in scaling_config):
+                raise ValueError('detail_tile_region cannot be combined with '
+                                 'detail_tile_start/detail_tile_end; remove those '
+                                 'legacy transformed-coordinate settings')
+
+            old_ts = np.asarray(curve.transform_original_ts, dtype=np.float64)
+            new_ts = np.asarray(curve.transform_new_ts, dtype=np.float64)
+            orig_len = float(curve.transform_original_length)
+            new_len = float(curve.transform_new_length)
+            if old_ts.shape != new_ts.shape or orig_len <= 0 or new_len <= 0:
+                raise ValueError('invalid stored curve stretch mapping')
+            # Preserve the ORIGINAL material coords outside the tiled bands.
+            detail = np.interp(s, new_ts, old_ts)
+
+            if region_mode == 'auto':
+                regions = AgentSDF._shape_scaling_intervals(scaling_config)
+            elif (isinstance(region_mode, (tuple, list))
+                  and len(region_mode) == 2):
+                regions = [(float(region_mode[0]), float(region_mode[1]))]
+            else:
+                raise ValueError('detail_tile_region must be auto or [start,end] '
+                                 'in original normalized coordinates')
+
+            for original_start, original_end in regions:
+                if not (0 <= original_start < original_end <= 1):
+                    raise ValueError('detail_tile_region endpoints must be in [0,1]')
+                start = float(np.interp(original_start, old_ts, new_ts))
+                end = float(np.interp(original_end, old_ts, new_ts))
+                if end <= start:
+                    raise ValueError('scaled detail interval has zero length')
+                # Normalized arc lengths -> actual lengths. This measures the
+                # effective deformation of the discrete skeleton, including
+                # partially sampled bands, not the theoretical continuous one.
+                local_ratio = ((end - start) * new_len /
+                               ((original_end - original_start) * orig_len))
+                tiles = float(local_ratio if spec == 'auto' else spec)
+                if not np.isfinite(tiles) or tiles <= 0:
+                    raise ValueError(f'detail_tiles must be positive, got {spec!r}')
+                # End is excluded: it follows original coordinates. Tile phase
+                # restarts at each connected altered band, not for whole shaft.
+                active = (s >= start) & (s < end)
+                u = (s[active] - start) / (end - start)
+                detail[active] = (original_start +
+                                  np.mod(u * tiles, 1.0) *
+                                  (original_end - original_start))
+                print(f'[shape detail tile local] curve={curve.name} '
+                      f'original=({original_start:.4f},{original_end:.4f}) '
+                      f'transformed=({start:.4f},{end:.4f}) '
+                      f'tiles={tiles:.4f} active={int(active.sum())}/{len(s)}')
+            if not regions:
+                print(f'[shape detail tile local] curve={curve.name}: '
+                      'no scaled intervals; detail coordinates unchanged')
+        else:
+            # Fully backward compatible with the December 11/12 global tiler.
+            tiles = float(ratio if spec == 'auto' else spec)
+            if not np.isfinite(tiles) or tiles <= 0.0:
+                raise ValueError(f'detail_tiles must be positive, got {spec!r}')
+            start = float(scaling_config.get('detail_tile_start', 0.0))
+            end = float(scaling_config.get('detail_tile_end', 1.0))
+            if not (0.0 <= start < end <= 1.0):
+                raise ValueError('detail tile interval must satisfy 0 <= start < end <= 1')
+            active = (s >= start) & (s <= end)
+            u = (s[active] - start) / (end - start)
+            detail[active] = start + np.mod(u * tiles, 1.0) * (end - start)
+            print(f'[shape detail tile] tiles={tiles:.4f} '
+                  f'interval=({start:g},{end:g}) active={int(active.sum())}/{len(s)}')
+
         curve_data['coords_detail'] = detail
         curve_data['samples_detail'] = np.asarray(curve_data['samples_local']).copy()
-        print(f'[shape detail tile] tiles={tiles:.4f} '
-              f'interval=({start:g},{end:g}) active={int(active.sum())}/{len(s)}')
+
+        # Opt-in: use inverse material coordinates for the coarse SDF and
+        # periodicize the *residual output*, not just its modulo coordinates.
+        # The model evaluates native, tiled and (near seams) shifted detail.
+        if bool(scaling_config.get('inverse_stretch_base', False)):
+            if curve is None or not hasattr(curve, 'transform_original_ts'):
+                raise ValueError('inverse_stretch_base requires a scaled curve')
+            curve_data['coords_base'] = np.interp(
+                s, curve.transform_new_ts, curve.transform_original_ts
+            )
+
+        if bool(scaling_config.get('detail_seam_match', False)):
+            if region_mode is None:
+                raise ValueError('detail_seam_match requires detail_tile_region')
+            if not bool(scaling_config.get('inverse_stretch_base', False)):
+                raise ValueError('detail_seam_match requires inverse_stretch_base: true')
+            seam_width = float(scaling_config.get('detail_seam_width', 0.08))
+            boundary_blend = float(scaling_config.get('detail_boundary_blend', 0.15))
+            if not (0.0 < seam_width < 0.25):
+                raise ValueError('detail_seam_width must be between 0 and 0.25 tile')
+            if not (0.0 < boundary_blend <= 0.5):
+                raise ValueError('detail_boundary_blend must be in (0, 0.5] tile')
+
+            def smoothstep(x):
+                x = np.clip(x, 0.0, 1.0)
+                return x * x * (3.0 - 2.0 * x)
+
+            native = np.asarray(curve_data['coords_base'], dtype=np.float64)
+            alt = native.copy()
+            tile_weight = np.zeros_like(s, dtype=np.float64)
+            seam_primary_weight = np.ones_like(s, dtype=np.float64)
+
+            # The regions were computed above in ORIGINAL material coords.
+            for original_start, original_end in regions:
+                start = float(np.interp(original_start, old_ts, new_ts))
+                end = float(np.interp(original_end, old_ts, new_ts))
+                local_ratio = ((end - start) * new_len /
+                               ((original_end - original_start) * orig_len))
+                tiles = float(local_ratio if spec == 'auto' else spec)
+                active = (s >= start) & (s < end)
+                if not np.any(active):
+                    continue
+                u = (s[active] - start) / (end - start)
+                phase = np.mod(tiles * u, 1.0)
+
+                # The shifted source is continuous across the primary modulo
+                # reset at phase 0. Its OWN reset at 1-seam_width has zero
+                # contribution (and zero weight derivative) at that position.
+                shifted_phase = np.mod(phase + seam_width, 1.0)
+                alt[active] = (original_start + shifted_phase *
+                               (original_end - original_start))
+                d = np.minimum(phase, 1.0 - phase)
+                seam_primary_weight[active] = smoothstep(d / seam_width)
+
+                # Match original (untiled) detail at BOTH boundaries, even if
+                # the number of tiles is noninteger. Express the fade as a
+                # fraction of a single tile, not of the entire shaft.
+                fade_u = min(0.5, boundary_blend / tiles)
+                tile_weight[active] = (smoothstep(u / fade_u) *
+                                       smoothstep((1.0 - u) / fade_u))
+
+            curve_data['coords_detail_alt'] = alt
+            curve_data['detail_tile_weight'] = tile_weight
+            curve_data['detail_seam_primary_weight'] = seam_primary_weight
+            print(f'[shape seam match] curve={curve.name} '
+                  f'active={int(np.count_nonzero(tile_weight))}/{len(s)} '
+                  f'seam_width={seam_width:g} boundary_blend={boundary_blend:g}')
         return curve_data
 
     @torch.no_grad()
@@ -551,7 +711,8 @@ class AgentSDF(AgentBase):
             spec = scaling_specs.get(str(curve.name), {})
             if bool(spec.get('use_tiled_detail', config.get('use_tiled_detail', False))):
                 curve_data = self._transform_tile_detail(
-                    curve_data, spec, getattr(curve, 'transform_length_ratio', 1.0)
+                    curve_data, spec, getattr(curve, 'transform_length_ratio', 1.0),
+                    curve=curve
                 )
                 vals, _ = self._inference_vals(
                     curve_data, key, batch_size=batch_size, transform='stretch'

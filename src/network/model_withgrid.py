@@ -666,9 +666,14 @@ class NGCNetGrid(nn.Module):
 
     def forwardstretch(self, model_input):
         mi = model_input
-        enc = self._encode_curve(mi, istrain=False)
+        # Coarse features are transported back to their ORIGINAL material
+        # positions. For uniform scaling this is the same normalized s;
+        # for local scaling it prevents broad coarse features from sliding.
+        mi_base = dict(mi)
+        mi_base['coords'] = mi.get('coords_base', mi['coords'])
+        enc = self._encode_curve(mi_base, istrain=False)
         base_out = self.base_model(
-            mi,
+            mi_base,
             curve_feats=enc['curve_feats'],
             type_sample=enc['type_sample'],
             sample_angle_periodenc=enc['sample_angle_periodenc'],
@@ -678,19 +683,80 @@ class NGCNetGrid(nn.Module):
         )
         sdf_base = base_out['dist_base']
 
-        mi_detail = dict(mi)
-        mi_detail['coords'] = mi['coords_detail']
-        det_out = self.detail_model(
-            mi_detail,
-            curve_feats=enc['curve_feats'],
-            type_sample=enc['type_sample'],
-            sample_angle_periodenc=enc['sample_angle_periodenc'],
-            sdf_base=sdf_base,
-            istrain=False,
-        )
-        sdf_detail = det_out['dist_detail']
-        gate = det_out['gate_detail']
-        
+        # Legacy tiling retains its original model evaluation. Seam matching
+        # uses the native (inverse-stretched) field outside the requested band.
+        if 'detail_tile_weight' not in mi:
+            mi_detail = dict(mi)
+            mi_detail['coords'] = mi['coords_detail']
+            det_out = self.detail_model(
+                mi_detail,
+                curve_feats=enc['curve_feats'],
+                type_sample=enc['type_sample'],
+                sample_angle_periodenc=enc['sample_angle_periodenc'],
+                sdf_base=sdf_base,
+                istrain=False,
+            )
+            sdf_detail = det_out['dist_detail']
+            gate = det_out['gate_detail']
+        else:
+            # Boundary- and seam-matched neural residual. Native detail is
+            # evaluated once; tiled detail is evaluated ONLY for active rows,
+            # and the shifted copy ONLY inside a narrow modulo seam band.
+            native_out = self.detail_model(
+                mi_base,
+                curve_feats=enc['curve_feats'],
+                type_sample=enc['type_sample'],
+                sample_angle_periodenc=enc['sample_angle_periodenc'],
+                sdf_base=sdf_base,
+                istrain=False,
+            )
+            sdf_detail = native_out['dist_detail'].clone()
+            gate = native_out['gate_detail']
+            envelope = mi['detail_tile_weight']
+            primary = mi['detail_seam_primary_weight']
+            active = (envelope[0] > 0)
+
+            def evaluate_detail_at(coords, mask):
+                # Re-encode at the actual detail sampling coordinate; using
+                # the coarse curve_feats would leave part of the detail
+                # conditioning attached to untiled s.
+                subset = {
+                    k: mi_base[k][:, mask]
+                    for k in ('coords', 'angles', 'radius', 'rho_n', 'curve_idx')
+                }
+                subset['coords'] = coords[:, mask]
+                encoded = self._encode_curve(subset, istrain=False)
+                result = self.detail_model(
+                    subset,
+                    curve_feats=encoded['curve_feats'],
+                    type_sample=encoded['type_sample'],
+                    sample_angle_periodenc=encoded['sample_angle_periodenc'],
+                    sdf_base=sdf_base[:, mask],
+                    istrain=False,
+                )
+                return result['dist_detail']
+
+            if torch.any(active):
+                tiled = evaluate_detail_at(mi['coords_detail'], active)
+                seam = (primary[0, active] < 1.0 - 1e-7)
+                if torch.any(seam):
+                    # Mask uses original sample indexing, not local packed
+                    # indexing. Otherwise the blend can be applied to the
+                    # wrong vertices when batches contain both seam/nonseam.
+                    global_seam = active.clone()
+                    global_seam[active] = seam
+                    alt_detail = evaluate_detail_at(
+                        mi['coords_detail_alt'], global_seam
+                    )
+                    tiled[:, seam] = (
+                        primary[:, global_seam] * tiled[:, seam] +
+                        (1.0 - primary[:, global_seam]) * alt_detail
+                    )
+                sdf_detail[:, active] = (
+                    (1.0 - envelope[:, active]) * sdf_detail[:, active] +
+                    envelope[:, active] * tiled
+                )
+
         if self.details_level == 0:
             sdf = sdf_base
         elif self.details_level == 1:
@@ -814,7 +880,14 @@ class NGCNetGrid(nn.Module):
         return self._pack_common(model_input)
 
     def pack_data_stretch(self, model_input):
-        return self._pack_common(model_input, extra_keys=('samples_detail', 'coords_detail'))
+        optional = (
+            'coords_base', 'coords_detail_alt', 'detail_tile_weight',
+            'detail_seam_primary_weight',
+        )
+        keys = ('samples_detail', 'coords_detail') + tuple(
+            key for key in optional if key in model_input
+        )
+        return self._pack_common(model_input, extra_keys=keys)
 
 
 if __name__ == "__main__":

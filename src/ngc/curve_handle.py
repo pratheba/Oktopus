@@ -130,6 +130,18 @@ class CurveHandle():
         self.core.key_points = moved
         self.core.flag_points = True
         self.transform_length_ratio = new_length / original_length
+        # Remember the material-coordinate mapping. Curve.update() recomputes
+        # key_ts from the new arc lengths, so a region such as [0.3, 0.5]
+        # cannot simply be reused as a transformed-coordinate interval.
+        new_edges = np.linalg.norm(np.diff(moved, axis=0), axis=1)
+        self.transform_original_ts = original_ts.copy()
+        self.transform_new_ts = np.r_[0.0, np.cumsum(new_edges)] / new_length
+        self.transform_original_length = original_length
+        self.transform_new_length = new_length
+        # Only for diagnostics: boundaries within a long skeleton edge are
+        # approximated by that edge's average scale, not by inserting points.
+        self.transform_scaling_coords = coords.copy()
+        self.transform_scaling_factors = scales.copy()
         print(f"[shape scaling] curve={self.name} anchor={anchor} "
               f"length {original_length:.6f} -> {new_length:.6f} "
               f"ratio={self.transform_length_ratio:.4f}")
