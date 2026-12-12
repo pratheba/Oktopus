@@ -1,0 +1,5 @@
+# Standalone reconstruction of one *unchanged* trained avatar or accessory.
+# Intentionally NO scaling, tiling, pose, adaptation, or geometry changes.
+# The current Oktopus `shape_transform` action accepts an empty mapping,
+# evaluates every curve through normal SDF inference, and extracts MC.
+{}
