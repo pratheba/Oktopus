@@ -7,12 +7,43 @@ No previous UDF/0092 run is needed. Queries UDF on fused SDF geometry.
 import argparse
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import uuid
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 YAMLS = ROOT / 'exp/train/manipulation'
+
+
+def paths_overlap(a, b):
+    a, b = Path(a).resolve(), Path(b).resolve()
+    return a == b or a in b.parents or b in a.parents
+
+
+def clean_udf_output(dest, *protected):
+    """Remove only a local inference/<size>/<run>/<shape> directory."""
+    base = (ROOT / 'inference').resolve()
+    dest = Path(dest).absolute()
+    # Reject symlinks below inference, including aliases to another run.
+    try:
+        rel = dest.relative_to(ROOT / 'inference')
+    except ValueError as exc:
+        raise ValueError(f'Not an inference output: {dest}') from exc
+    if len(rel.parts) != 3 or any(part in ('.', '..') for part in rel.parts):
+        raise ValueError(f'Not a shape-level inference output: {dest}')
+    current = base
+    for part in rel.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError(f'Refusing to overwrite symlink: {current}')
+    if any(paths_overlap(current, p) for p in protected if p is not None):
+        raise ValueError(f'Output overlaps a protected input: {dest}; use a different run or copy the input elsewhere')
+    if current.exists():
+        if not current.is_dir():
+            raise ValueError(f'Expected an output directory: {current}')
+        print('[UDF overwrite] Removing old shape output:', current, flush=True)
+        shutil.rmtree(current)
 
 
 def parse_parts(value):
@@ -38,7 +69,9 @@ def main():
     ap.add_argument('--sdf-run', required=True)
     ap.add_argument('--udf-run', default=None,
                     help='DEPRECATED and ignored: this tool no longer needs a previous UDF run')
-    ap.add_argument('--out', required=True, help='NEW output run name')
+    ap.add_argument('--out', required=True, help='Output run name')
+    ap.add_argument('--overwrite', action='store_true',
+                    help='Replace existing UDF shape output; never overwrite inputs')
     ap.add_argument('--shape', default='oktopus_9_v1')
     ap.add_argument('--model-size', default='4M')
     ap.add_argument('--resolution', type=int, default=1024)
@@ -86,7 +119,7 @@ def main():
         ap.error('Non-body 0100 UDF distance thresholds are not calibrated. '
                  'For an experimental all-parts preview, pass '
                  '--allow-uncalibrated-nonbody; or use --parts body.')
-    for item in (args.sdf_run, args.out, args.shape):
+    for item in (args.sdf_run, args.out, args.shape, args.model_size):
         if not item or Path(item).name != item or item in ('.', '..'):
             ap.error('run names and shape must be single directory names')
     config = YAMLS / args.yaml
@@ -95,8 +128,11 @@ def main():
     udf_cfg = yaml.safe_load(config.read_text(encoding='utf-8'))
     sdf = ROOT / 'inference' / args.model_size / args.sdf_run / args.shape
     dest = ROOT / 'inference' / args.model_size / args.out / args.shape
-    if dest.exists() and not args.dry_run:
-        ap.error('Output already exists; use a new --out')
+    protected = (sdf, args.udf_only_root, args.reuse_consistency)
+    if any(paths_overlap(dest, p) for p in protected if p is not None):
+        ap.error('Output overlaps an input; choose a different --out or copy the input elsewhere')
+    if dest.exists() and not args.dry_run and not args.overwrite:
+        ap.error('Output already exists; pass --overwrite or use a new --out')
     if not args.dry_run:
         needed = [sdf / 'riggable_fused_sdf_exterior.ply',
                   sdf / 'root_leaves_ownership.json']
@@ -144,6 +180,11 @@ def main():
         else:
             print('[multiband_support] reuse ownership:', args.reuse_consistency)
         return
+    if args.overwrite:
+        try:
+            clean_udf_output(dest, *protected)
+        except ValueError as exc:
+            ap.error(str(exc))
     if args.reuse_consistency is None:
         try:
             runtime.write_text(yaml.safe_dump(udf_cfg, sort_keys=False), encoding='utf-8')

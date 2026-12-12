@@ -55,7 +55,19 @@ def start_test(opt):
     model_path = opt.model_directory
     checkpoint = opt["checkpoints"][0]
     data_root = op.join(opt.root_path, config["dataset"]["root"])
-    data_path = op.join(data_root, config["dataset"]["data_path"])
+    # The model list may live beside SDF/ and UDF/ after the dataset split.
+    data_list = config["dataset"]["data_path"]
+    if op.isabs(data_list):
+        candidates = [data_list]
+    else:
+        candidates = [op.join(data_root, data_list),
+                      op.join(op.dirname(data_root), data_list)]
+    data_path = next((p for p in candidates if op.isfile(p)), None)
+    if data_path is None:
+        raise FileNotFoundError(f"Model list not found; tried: {candidates}")
+    data_path = op.abspath(data_path)
+    print("Data root:", data_root, flush=True)
+    print("Data list:", data_path, flush=True)
 
     t0 = time()
     agent.load_model(
