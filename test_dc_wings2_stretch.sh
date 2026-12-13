@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# Oktopus: transform one learned accessory shape (axial stretch/stretch + detail tiling).
+# This is NOT avatar adaptation; do not merge common/fixed YAMLs or require fused meshes.
+# Run from anywhere: bash test_dc_wings2_stretch_fixed.sh
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+export PATH="$PATH:/usr/bin"
+
+# ========================== EDIT THESE SETTINGS =============================
+SDF_NETWORK_CONFIG="config/config_grid_b13d3_wings2.yaml"  # trained SDF checkpoint config
+TRANSFORMATION_YAML="exp/train/manipulation/dec11_transform_wings2_stretch_sdf_optimization.yaml"
+
+# Set to the exact shape name from the model's dataset list, e.g. boots_2_v1.
+# "auto" works only if that list contains one unique shape.
+SHAPE_NAME="${SHAPE_NAME:-auto}"
+
+RESOLUTION="${RESOLUTION:-256}"
+GRID_SIZE="${GRID_SIZE:-3.0}"                 # extraction cube side length; adjust for long stretches
+OUT="${OUT:-transform_wings2_stretch_r${RESOLUTION}}"
+CHECKPOINT="${CHECKPOINT:-final}"
+DRY_RUN="${DRY_RUN:-0}"                        # 1: show command without GPU inference
+AGENT="${AGENT:-sdf}"                          # sdf (simplest) or sdf_dc (same shape_transform action)
+SURFACE_EXTRACTION="${SURFACE_EXTRACTION:-mc}"
+# =============================================================================
+
+[[ "$DRY_RUN" == 0 || "$DRY_RUN" == 1 ]] || { echo 'DRY_RUN must be 0 or 1' >&2; exit 2; }
+[[ "$AGENT" == sdf || "$AGENT" == sdf_dc ]] || { echo 'AGENT must be sdf or sdf_dc' >&2; exit 2; }
+[[ -n "$OUT" && "$OUT" != */* && "$OUT" != '.' && "$OUT" != '..' ]] || {
+  echo 'OUT must be a single run name, not a path' >&2; exit 2;
+}
+[[ "$RESOLUTION" =~ ^[0-9]+$ && "$RESOLUTION" -ge 2 ]] || { echo 'RESOLUTION must be >= 2' >&2; exit 2; }
+
+for path in "$SDF_NETWORK_CONFIG" "$TRANSFORMATION_YAML" test_dc.py; do
+  [[ -f "$path" ]] || { echo "Missing required file: $path" >&2; exit 2; }
+done
+
+# Select a single shape from the trained model's data list, or validate SHAPE_NAME.
+# Supports both Pack3MDataset/SDF/<list> and Pack3MDataset/<list>.
+# Avoid relying on shape names or counts (boots can contain 1, 2, or 3 curves).
+PYTHON="$(command -v python3)" || { echo 'python3 is unavailable' >&2; exit 2; }
+SHAPE_NAME="$($PYTHON - "$SDF_NETWORK_CONFIG" "$SHAPE_NAME" <<'PY'
+import sys
+from pathlib import Path
+import yaml
+
+config_file, requested = sys.argv[1:]
+with open(config_file, encoding='utf-8') as fp:
+    cfg = yaml.safe_load(fp)
+ds = cfg['dataset']
+root = Path(ds['root']).expanduser()
+if not root.is_absolute():
+    root = Path.cwd() / root
+p = Path(ds['data_path']).expanduser()
+candidates = [p] if p.is_absolute() else [root / p, root.parent / p]
+found = next((candidate for candidate in candidates if candidate.is_file()), None)
+if found is None:
+    raise SystemExit('Model list not found. Checked: ' + ', '.join(map(str, candidates)) +
+                     '\nUpdate dataset.root / dataset.data_path in ' + config_file)
+shapes = []
+for line in found.read_text(encoding='utf-8').splitlines():
+    line = line.split('#', 1)[0].strip()
+    if line:
+        name = line.split()[0].split('|', 1)[0]
+        if name not in shapes:
+            shapes.append(name)
+if not shapes:
+    raise SystemExit('No shapes found in model list: ' + str(found))
+if requested == 'auto':
+    if len(shapes) != 1:
+        raise SystemExit('Model list has multiple shapes: ' + ', '.join(shapes) +
+                         '\nSet SHAPE_NAME=<exact_name> before running this script.')
+    requested = shapes[0]
+if requested not in shapes:
+    raise SystemExit('SHAPE_NAME=' + repr(requested) + ' not found in ' + str(found) +
+                     '\nAvailable shapes: ' + ', '.join(shapes))
+print(requested)
+PY
+)"
+
+# Initialize the cluster's CUDA/Conda environment only for a real run.
+if [[ "$DRY_RUN" == 0 && "${SKIP_CLUSTER_ENV:-0}" != 1 ]]; then
+  if ! type module &>/dev/null && [[ -f /etc/profile.d/modules.sh ]]; then
+    source /etc/profile.d/modules.sh
+  fi
+  if type module &>/dev/null; then
+    module load cuda/12.4
+    module load gcc/9
+  else
+    echo "WARNING: 'module' unavailable; using current environment." >&2
+  fi
+  if [[ "${CONDA_DEFAULT_ENV:-}" != oktopus ]]; then
+    CONDA_SH="/home/pselvaraju/miniforge3/etc/profile.d/conda.sh"
+    [[ -f "$CONDA_SH" ]] || { echo "Conda initialization not found: $CONDA_SH" >&2; exit 2; }
+    source "$CONDA_SH"
+    conda activate oktopus
+  fi
+fi
+PYTHON="$(command -v python3)"
+
+# test_dc.py resolves -y relative to exp/train/manipulation/.
+TRANSFORM_RELATIVE="${TRANSFORMATION_YAML#exp/train/manipulation/}"
+[[ "$TRANSFORM_RELATIVE" != "$TRANSFORMATION_YAML" ]] || {
+  echo 'TRANSFORMATION_YAML must be under exp/train/manipulation/' >&2; exit 2;
+}
+
+cmd=("$PYTHON" test_dc.py
+  -a "$AGENT"
+  -c "$SDF_NETWORK_CONFIG"
+  -o "$OUT"
+  -s "$SHAPE_NAME"
+  -y "$TRANSFORM_RELATIVE"
+  -r "$RESOLUTION"
+  -ckpt "$CHECKPOINT"
+  --operation shape_transform
+  --surface-extraction "$SURFACE_EXTRACTION"
+  --grid-size "$GRID_SIZE"
+)
+
+printf '[STRETCH] Shape:       %s\n' "$SHAPE_NAME"
+printf '[STRETCH] Model config:%s\n' " $SDF_NETWORK_CONFIG"
+printf '[STRETCH] YAML:        %s\n' "$TRANSFORMATION_YAML"
+printf '[STRETCH] Resolution:  %s  Grid size: %s\n' "$RESOLUTION" "$GRID_SIZE"
+printf '[STRETCH] Command:'; printf ' %q' "${cmd[@]}"; printf '\n'
+
+if [[ "$DRY_RUN" == 1 ]]; then
+  echo '[STRETCH] DRY_RUN=1; model inference was not started.'
+  exit 0
+fi
+"${cmd[@]}"
+
+result="inference/4M/$OUT/$SHAPE_NAME/adapt_${SHAPE_NAME}.ply"
+if [[ -s "$result" ]]; then
+  echo "[STRETCH SUCCESS] Final transformed SDF mesh: $result"
+else
+  echo "[STRETCH WARNING] Expected mesh not found at: $result" >&2
+  echo 'Check test_dc.py output for its actual export path.' >&2
+fi

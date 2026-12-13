@@ -8,19 +8,19 @@ export PATH="$PATH:/usr/bin"
 
 # ========================== EDIT THESE SETTINGS =============================
 SDF_NETWORK_CONFIG="config/config_grid_b13d3_boots2.yaml"  # trained SDF checkpoint config
-TRANSFORMATION_YAML="exp/train/manipulation/dec11_adapt_boots_sdf_optimization.yaml"
+TRANSFORMATION_YAML="exp/train/manipulation/dec11_transform_boots2_stretch_sdf_optimization.yaml"
 
 # Set to the exact shape name from the model's dataset list, e.g. boots_2_v1.
 # "auto" works only if that list contains one unique shape.
 SHAPE_NAME="${SHAPE_NAME:-auto}"
 
-RESOLUTION="${RESOLUTION:-128}"
+RESOLUTION="${RESOLUTION:-2048}"
 GRID_SIZE="${GRID_SIZE:-3.0}"                 # extraction cube side length; adjust for long stretches
-OUT="${OUT:-boots2_stretch_r${RESOLUTION}}"
+OUT="${OUT:-transform_boots2_stretch_r${RESOLUTION}}"
 CHECKPOINT="${CHECKPOINT:-final}"
 DRY_RUN="${DRY_RUN:-0}"                        # 1: show command without GPU inference
-AGENT="${AGENT:-sdf}"                          # sdf (simplest) or sdf_dc (same shape_transform action)
-SURFACE_EXTRACTION="${SURFACE_EXTRACTION:-mc}"
+AGENT="${AGENT:-sdf_dc}"                          # sdf (simplest) or sdf_dc (same shape_transform action)
+SURFACE_EXTRACTION="${SURFACE_EXTRACTION:-ours}"
 # =============================================================================
 
 [[ "$DRY_RUN" == 0 || "$DRY_RUN" == 1 ]] || { echo 'DRY_RUN must be 0 or 1' >&2; exit 2; }
