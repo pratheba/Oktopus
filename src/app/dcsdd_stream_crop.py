@@ -74,7 +74,8 @@ def make_crop_grid(global_grid, starts, side, *, max_ram_samples=100_000_000):
     return grid
 
 
-def write_global_chunk_to_crop(crop_grid, global_indices, values, *, n1, starts):
+def write_global_chunk_to_crop(crop_grid, global_indices, values, *, n1, starts,
+                               mode='overwrite'):
     """Write samples within the crop, preserving SDF, validity and index order."""
     idx = np.asarray(global_indices, dtype=np.int64).reshape(-1)
     values = np.asarray(values).reshape(-1)
@@ -94,5 +95,14 @@ def write_global_chunk_to_crop(crop_grid, global_indices, values, *, n1, starts)
     if not np.any(kept):
         return 0
     local = x[kept] + side * (y[kept] + side * z[kept])
-    crop_grid.update_grid(values[kept], local, mode='overwrite', mark=True)
+    if mode == 'minimum':
+        # Replay may pack predictions from multiple overlapping curves in
+        # one chunk. Advanced indexing assignment is not a reduction for
+        # duplicate indices, so use an unbuffered minimum reduction.
+        np.minimum.at(crop_grid.val_grid, local, values[kept])
+        crop_grid.empty_marks[local] = False
+    elif mode == 'overwrite':
+        crop_grid.update_grid(values[kept], local, mode='overwrite', mark=True)
+    else:
+        raise ValueError(f'Unsupported crop write mode: {mode}')
     return int(kept.sum())

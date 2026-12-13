@@ -72,7 +72,10 @@ def start_test(opt):
     # Independent meshes never read the shared SDF accumulator. At high
     # resolution allocate only its grid geometry, not huge unused files.
     geometry_only = False
-    if selected_agent == 'sdf_dc' and args.sdf_grid_memmap_dir:
+    transform_stream = False
+    grid_scratch = args.sdf_grid_memmap_dir
+    if (args.operation != 'shape_transform' and selected_agent == 'sdf_dc'
+            and args.sdf_grid_memmap_dir):
         with open(op.join(config_path, args.test_file)) as _adapt_stream:
             _adapt_spec = yaml.safe_load(_adapt_stream)
         if isinstance(_adapt_spec, list):
@@ -91,13 +94,26 @@ def start_test(opt):
                 geometry_only = True
 
     if args.operation == 'shape_transform':
-        geometry_only = False
+        from shape_transform_stream import stream_compatible
+        compatible = (selected_agent == 'sdf_dc' and stream_compatible(
+            args.extractor or args.surface_extraction, args.dcsdd_methods))
+        auto_stream = selected_agent == 'sdf_dc' and args.resolution >= 1024
+        transform_stream = (not args.shape_transform_dense and
+                            (args.shape_transform_stream or auto_stream))
+        if transform_stream and not compatible:
+            raise ValueError('Streaming shape_transform requires -a sdf_dc and '
+                             '--surface-extraction ours (or dc/mc_ref); for legacy '
+                             'methods explicitly use --shape-transform-dense')
+        geometry_only = transform_stream
+        if transform_stream:
+            grid_scratch = grid_scratch or args.dcsdd_stream_replay_dir or 'logs'
+            print(f'[shape stream] enabled; scratch={grid_scratch}', flush=True)
 
     grid_config = {
         'reso': args.resolution,
         'level': 0.,
         'size': args.grid_size,
-        'memmap_dir': args.sdf_grid_memmap_dir,
+        'memmap_dir': grid_scratch,
         # action_part_adapt clears the grid itself (and boots does not use
         # the combined accumulator). Avoid a duplicate ~77 GiB write at 2048.
         'defer_initial_fill': bool(args.sdf_grid_memmap_dir and selected_agent == 'sdf_dc' and args.operation == 'part_adapt'),
@@ -213,6 +229,9 @@ def start_test(opt):
     if getattr(args, 'udf_no_fill_holes', False):
         arg['udf_fill_holes'] = False
     if args.operation == 'shape_transform':
+        arg.update(shape_transform_stream=transform_stream,
+                   shape_transform_max_crop_gib=args.shape_transform_max_crop_gib,
+                   dcsdd_filter_batch_size=args.dcsdd_filter_batch_size)
         arg['transform_file'] = arg['adapt_file']
         agent('shape_transform', arg)
         print('time cost: ', time()-t0)
@@ -270,6 +289,13 @@ if __name__ == '__main__':
     p.add_argument('--operation', choices=['part_adapt', 'shape_transform'],
                    default='part_adapt',
                    help='shape_transform reads a scaling/pose/tilt YAML, not adaptations')
+    transform_mode = p.add_mutually_exclusive_group()
+    transform_mode.add_argument('--shape-transform-stream', action='store_true',
+                                help='Bound localization and replay into cropped DCSDD grid; automatic at >=1024 for sdf_dc')
+    transform_mode.add_argument('--shape-transform-dense', action='store_true',
+                                help='Use legacy dense shape transform (comparison/debug only at high resolution)')
+    p.add_argument('--shape-transform-max-crop-gib', type=float, default=64.0,
+                   help='Heuristic Python-array crop budget in GiB (native DCSDD needs extra memory)')
     p.add_argument('--grid-size', type=float, default=1.2,
                    help='World-space side length of the extraction cube (increase for 5x stretches)')
     p.add_argument('-r', '--resolution', required=False, type=int, default=64)

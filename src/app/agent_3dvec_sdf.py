@@ -702,12 +702,9 @@ class AgentSDF(AgentBase):
         # YAML keys matching curve.name exactly for detail tiling.
         scaling_specs = handle.resolve_scaling_specs(config.get('scaling', {}))
         batch_size = 32**3
-        for curve in handle.curves:
+
+        def predict(curve, curve_data):
             key = self.encode_key(shape_name, curve.name)
-            curve_data, kidx = curve.filter_grid(mc_grid)
-            if len(kidx) == 0:
-                print(f'[shape transform WARNING] no grid samples for curve {curve.name}')
-                continue
             spec = scaling_specs.get(str(curve.name), {})
             if bool(spec.get('use_tiled_detail', config.get('use_tiled_detail', False))):
                 curve_data = self._transform_tile_detail(
@@ -719,9 +716,55 @@ class AgentSDF(AgentBase):
                 )
             else:
                 vals, _ = self._inference_vals(curve_data, key, batch_size=batch_size)
-            mc_grid.update_grid(vals, kidx, mode='minimum', mark=True)
+            return np.asarray(vals).reshape(-1)
 
-        mesh = self.extract_surface_mesh(mc_grid, arg, context='shape_transform')
+        extraction_grid = mc_grid
+        extraction_config = arg
+        if arg.get('shape_transform_stream', False):
+            from shape_transform_stream import iter_localized_curve, compose_transform_crop
+            if not hasattr(self, '_crop_cube_bounds') or not hasattr(self, '_dcsdd_band'):
+                raise ValueError('Streaming shape transform requires AgentSDFDC')
+            # A bounded CPU batch also bounds the feature/tile arrays. Keep
+            # the original 32^3 GPU inference limit inside predict().
+            local_batch = int(arg.get('dcsdd_filter_batch_size', 262144))
+            if local_batch < 1:
+                raise ValueError('dcsdd_filter_batch_size must be positive')
+
+            def chunks():
+                for curve in handle.curves:
+                    accepted = 0
+                    print(f'[shape stream] curve={curve.name}', flush=True)
+                    for data, idx in iter_localized_curve(curve, mc_grid, local_batch):
+                        vals = predict(curve, data)
+                        accepted += len(idx)
+                        yield idx, vals
+                    print(f'[shape stream] curve={curve.name} accepted={accepted}', flush=True)
+
+            level = float(arg.get('level', 0.0))
+            extraction_grid = compose_transform_crop(
+                mc_grid, chunks(), crop_bounds=self._crop_cube_bounds,
+                band=self._dcsdd_band(float(grid['step']), arg), level=level,
+                replay_batch_size=local_batch,
+                max_crop_gib=float(arg.get('shape_transform_max_crop_gib', 64.0)),
+            )
+            extraction_config = dict(arg, dcsdd_crop_grid=False,
+                                     dcsdd_report_resolution=int(mc_grid.reso))
+            # Already cropped from the global negative bbox; do not recrop or
+            # scan a full-domain mask again in _grid_to_S_U.
+        else:
+            for curve in handle.curves:
+                curve_data, kidx = curve.filter_grid(mc_grid)
+                if len(kidx) == 0:
+                    print(f'[shape transform WARNING] no grid samples for curve {curve.name}')
+                    continue
+                vals = predict(curve, curve_data)
+                # DCSDD relies on the validity mask when constructing S_dc.
+                mc_grid.update_grid(vals, kidx, mode='minimum', mark=True)
+
+        mesh = self.extract_surface_mesh(extraction_grid, extraction_config,
+                                         context='shape_transform')
+        if arg.get('shape_transform_stream', False) and len(mesh.faces) == 0:
+            raise RuntimeError('DCSDD shape transform returned an empty mesh')
         mesh_file = op.join(output_folder, f"{arg['exp_name']}_{shape_name}.ply")
         mesh.export(mesh_file)
         print(f'[shape transform] exported {mesh_file}')

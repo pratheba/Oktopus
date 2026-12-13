@@ -525,6 +525,7 @@ class AgentSDFDC(AgentSDF):
         else:
             out_dir = None
         reso = int(sdf_grid.reso)
+        output_reso = int(config.get("dcsdd_report_resolution", reso))
 
         requested = config.get("dcsdd_methods")
         if isinstance(requested, str):
@@ -593,7 +594,7 @@ class AgentSDFDC(AgentSDF):
                 path = op.join(method_dir, filename)
             else:
                 path = op.join(
-                    out_dir, f"{name}_{method}_{checkpoint}_mesh{reso}.ply"
+                    out_dir, f"{name}_{method}_{checkpoint}_mesh{output_reso}.ply"
                 )
             mesh.export(path)
             _dcsdd_profile_log_0063(profile_0063, "mesh_export", t_save_0063)
