@@ -720,6 +720,10 @@ class AgentSDF(AgentBase):
 
         extraction_grid = mc_grid
         extraction_config = arg
+        # A shape may contain several separate curves (e.g. two wings).
+        # Native MC's default keep_largest=True silently drops all but one
+        # disconnected component. Preserve all components only in this mode.
+        mc_grid._shape_transform_keep_all_components = True
         if arg.get('shape_transform_stream', False):
             from shape_transform_stream import iter_localized_curve, compose_transform_crop
             if not hasattr(self, '_crop_cube_bounds') or not hasattr(self, '_dcsdd_band'):
@@ -758,6 +762,10 @@ class AgentSDF(AgentBase):
                     print(f'[shape transform WARNING] no grid samples for curve {curve.name}')
                     continue
                 vals = predict(curve, curve_data)
+                print(f'[shape transform curve] {curve.name}: '
+                      f'accepted={len(kidx)} '
+                      f'negative={int(np.count_nonzero(vals < 0))} '
+                      f'positive={int(np.count_nonzero(vals > 0))}')
                 # DCSDD relies on the validity mask when constructing S_dc.
                 mc_grid.update_grid(vals, kidx, mode='minimum', mark=True)
 

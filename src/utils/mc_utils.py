@@ -304,7 +304,10 @@ class MCGrid():
 
         mesh = trimesh.Trimesh(vertices=verts_align, faces=faces, process=False)
 
-        if keep_largest and len(mesh.faces) > 0:
+        # Keep all disconnected components for standalone shape_transform:
+        # right/left wings must not be reduced to the largest one.
+        if (keep_largest and not getattr(self, '_shape_transform_keep_all_components', False)
+                and len(mesh.faces) > 0):
             parts = mesh.split(only_watertight=False)
             if len(parts) > 0:
                 mesh = max(parts, key=lambda m: len(m.faces))

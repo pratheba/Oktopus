@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Oktopus: transform one learned accessory shape (axial stretch/shrink + detail tiling).
 # This is NOT avatar adaptation; do not merge common/fixed YAMLs or require fused meshes.
-# Run from anywhere: bash test_dc_boots2_stretch_fixed.sh
+# Run from anywhere: bash test_dc_boots2_shrink.sh
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 export PATH="$PATH:/usr/bin"
@@ -15,16 +15,25 @@ TRANSFORMATION_YAML="exp/train/manipulation/dec11_transform_boots2_shrink_sdf_op
 SHAPE_NAME="${SHAPE_NAME:-auto}"
 
 RESOLUTION="${RESOLUTION:-2048}"
-GRID_SIZE="${GRID_SIZE:-3.0}"                 # extraction cube side length; adjust for long stretches
+GRID_SIZE="${GRID_SIZE:-3.0}"                 # extraction cube HALF extent: [-GRID_SIZE, GRID_SIZE]^3
 OUT="${OUT:-transform_boots2_shrink_r${RESOLUTION}}"
 CHECKPOINT="${CHECKPOINT:-final}"
 DRY_RUN="${DRY_RUN:-0}"                        # 1: show command without GPU inference
-AGENT="${AGENT:-sdf}"                          # sdf (simplest) or sdf_dc (same shape_transform action)
-SURFACE_EXTRACTION="${SURFACE_EXTRACTION:-mc}"
+# This launcher always uses DCSDD, never native Marching Cubes.
+AGENT=sdf_dc
+SURFACE_EXTRACTION=ours
+DCSDD_REPO="${DCSDD_REPO:-third_party/dcsdd}"
+SCRATCH_DIR="${SCRATCH_DIR:-logs}"
+FILTER_BATCH_SIZE="${FILTER_BATCH_SIZE:-262144}"
+MAX_CROP_GIB="${MAX_CROP_GIB:-64}"
+# Same DCSDD settings as test_dc_split.sh.
+OUTER_ITERS=5
+INNER_ITERS=3
+MU=0.5
+DC_WEIGHT=0.4
 # =============================================================================
 
 [[ "$DRY_RUN" == 0 || "$DRY_RUN" == 1 ]] || { echo 'DRY_RUN must be 0 or 1' >&2; exit 2; }
-[[ "$AGENT" == sdf || "$AGENT" == sdf_dc ]] || { echo 'AGENT must be sdf or sdf_dc' >&2; exit 2; }
 [[ -n "$OUT" && "$OUT" != */* && "$OUT" != '.' && "$OUT" != '..' ]] || {
   echo 'OUT must be a single run name, not a path' >&2; exit 2;
 }
@@ -34,11 +43,40 @@ for path in "$SDF_NETWORK_CONFIG" "$TRANSFORMATION_YAML" test_dc.py; do
   [[ -f "$path" ]] || { echo "Missing required file: $path" >&2; exit 2; }
 done
 
+# Require the rebased streaming implementation rather than falling back to a dense grid.
+if [[ ! -f src/app/shape_transform_stream.py ]] || ! grep -q -- '--shape-transform-stream' test_dc.py; then
+  echo 'Missing streaming transform implementation. Apply oktopus_shape_transform_stream_rebased.patch first.' >&2
+  exit 2
+fi
+if [[ "$DRY_RUN" == 0 ]]; then
+  [[ -d "$DCSDD_REPO" ]] || { echo "Missing DCSDD repository: $DCSDD_REPO" >&2; exit 2; }
+  mkdir -p "$SCRATCH_DIR"
+fi
+
+# Initialize the cluster's CUDA/Conda environment only for a real run.
+if [[ "$DRY_RUN" == 0 && "${SKIP_CLUSTER_ENV:-0}" != 1 ]]; then
+  if ! type module &>/dev/null && [[ -f /etc/profile.d/modules.sh ]]; then
+    source /etc/profile.d/modules.sh
+  fi
+  if type module &>/dev/null; then
+    module load cuda/12.4
+    module load gcc/9
+  else
+    echo "WARNING: 'module' unavailable; using current environment." >&2
+  fi
+  if [[ "${CONDA_DEFAULT_ENV:-}" != oktopus ]]; then
+    CONDA_SH="/home/pselvaraju/miniforge3/etc/profile.d/conda.sh"
+    [[ -f "$CONDA_SH" ]] || { echo "Conda initialization not found: $CONDA_SH" >&2; exit 2; }
+    source "$CONDA_SH"
+    conda activate oktopus
+  fi
+fi
+
 # Select a single shape from the trained model's data list, or validate SHAPE_NAME.
 # Supports both Pack3MDataset/SDF/<list> and Pack3MDataset/<list>.
 # Avoid relying on shape names or counts (boots can contain 1, 2, or 3 curves).
 PYTHON="$(command -v python3)" || { echo 'python3 is unavailable' >&2; exit 2; }
-SHAPE_NAME="$($PYTHON - "$SDF_NETWORK_CONFIG" "$SHAPE_NAME" <<'PY'
+SHAPE_NAME="$("$PYTHON" - "$SDF_NETWORK_CONFIG" "$SHAPE_NAME" <<'PY'
 import sys
 from pathlib import Path
 import yaml
@@ -77,33 +115,13 @@ print(requested)
 PY
 )"
 
-# Initialize the cluster's CUDA/Conda environment only for a real run.
-if [[ "$DRY_RUN" == 0 && "${SKIP_CLUSTER_ENV:-0}" != 1 ]]; then
-  if ! type module &>/dev/null && [[ -f /etc/profile.d/modules.sh ]]; then
-    source /etc/profile.d/modules.sh
-  fi
-  if type module &>/dev/null; then
-    module load cuda/12.4
-    module load gcc/9
-  else
-    echo "WARNING: 'module' unavailable; using current environment." >&2
-  fi
-  if [[ "${CONDA_DEFAULT_ENV:-}" != oktopus ]]; then
-    CONDA_SH="/home/pselvaraju/miniforge3/etc/profile.d/conda.sh"
-    [[ -f "$CONDA_SH" ]] || { echo "Conda initialization not found: $CONDA_SH" >&2; exit 2; }
-    source "$CONDA_SH"
-    conda activate oktopus
-  fi
-fi
-PYTHON="$(command -v python3)"
-
 # test_dc.py resolves -y relative to exp/train/manipulation/.
 TRANSFORM_RELATIVE="${TRANSFORMATION_YAML#exp/train/manipulation/}"
 [[ "$TRANSFORM_RELATIVE" != "$TRANSFORMATION_YAML" ]] || {
   echo 'TRANSFORMATION_YAML must be under exp/train/manipulation/' >&2; exit 2;
 }
 
-cmd=("$PYTHON" test_dc.py
+cmd=("$PYTHON" -u test_dc.py
   -a "$AGENT"
   -c "$SDF_NETWORK_CONFIG"
   -o "$OUT"
@@ -114,24 +132,38 @@ cmd=("$PYTHON" test_dc.py
   --operation shape_transform
   --surface-extraction "$SURFACE_EXTRACTION"
   --grid-size "$GRID_SIZE"
+  --dcsdd-repo "$DCSDD_REPO"
+  --dcsdd-methods ours
+  --dcsdd-outer-iters "$OUTER_ITERS"
+  --dcsdd-inner-iters "$INNER_ITERS"
+  --dcsdd-mu "$MU"
+  --dcsdd-dc-weight "$DC_WEIGHT"
+  --dcsdd-verbose
+  --shape-transform-stream
+  --dcsdd-filter-batch-size "$FILTER_BATCH_SIZE"
+  --sdf-grid-memmap-dir "$SCRATCH_DIR"
+  --shape-transform-max-crop-gib "$MAX_CROP_GIB"
 )
 
-printf '[STRETCH] Shape:       %s\n' "$SHAPE_NAME"
-printf '[STRETCH] Model config:%s\n' " $SDF_NETWORK_CONFIG"
-printf '[STRETCH] YAML:        %s\n' "$TRANSFORMATION_YAML"
-printf '[STRETCH] Resolution:  %s  Grid size: %s\n' "$RESOLUTION" "$GRID_SIZE"
-printf '[STRETCH] Command:'; printf ' %q' "${cmd[@]}"; printf '\n'
+printf '[SHRINK] Shape:       %s\n' "$SHAPE_NAME"
+printf '[SHRINK] Model config:%s\n' " $SDF_NETWORK_CONFIG"
+printf '[SHRINK] YAML:        %s\n' "$TRANSFORMATION_YAML"
+printf '[SHRINK] Resolution:  %s  Grid size: %s\n' "$RESOLUTION" "$GRID_SIZE"
+printf '[SHRINK] Backend:     DCSDD (ours), bounded streaming + cropped field\n'
+printf '[SHRINK] Command:'; printf ' %q' "${cmd[@]}"; printf '\n'
 
 if [[ "$DRY_RUN" == 1 ]]; then
-  echo '[STRETCH] DRY_RUN=1; model inference was not started.'
+  echo '[SHRINK] DRY_RUN=1; model inference was not started.'
   exit 0
 fi
 "${cmd[@]}"
 
 result="inference/4M/$OUT/$SHAPE_NAME/adapt_${SHAPE_NAME}.ply"
-if [[ -s "$result" ]]; then
-  echo "[STRETCH SUCCESS] Final transformed SDF mesh: $result"
-else
-  echo "[STRETCH WARNING] Expected mesh not found at: $result" >&2
-  echo 'Check test_dc.py output for its actual export path.' >&2
+ours_result="inference/4M/$OUT/$SHAPE_NAME/shape_transform/shape_transform_ours_${CHECKPOINT}_mesh${RESOLUTION}.ply"
+if [[ ! -s "$result" || ! -s "$ours_result" ]]; then
+  echo "[SHRINK ERROR] Expected DCSDD mesh outputs not found:" >&2
+  printf '  %s\n' "$result" "$ours_result" >&2
+  exit 3
 fi
+printf '[SHRINK SUCCESS] DCSDD diagnostic mesh: %s\n' "$ours_result"
+printf '[SHRINK SUCCESS] Final transformed SDF mesh: %s\n' "$result"
