@@ -11,6 +11,7 @@ from time import perf_counter
 from scipy.spatial.transform import Rotation, Slerp
 from scipy.interpolate import PchipInterpolator
 from handle_utils import CylindersMesh
+from ngc.wrap_tilt import wrap_tilt_after_wrap
 from scipy.ndimage import gaussian_filter1d
 from curve_utils.visualize_util import *
 from curve_utils.curve_utils import *
@@ -56,6 +57,59 @@ class _StageTimer0060:
             record[0] += now - self.started
             record[1] += 1
         self.started = perf_counter()
+
+
+def _wrap_tilt_inverse_uv(avatar_core, accessory_core, avatar_coords,
+                          adapt_arg, u_centered, v_centered, delta_theta):
+    """Inverse one-sided shear of the fitted accessory in avatar units.
+
+    Anchors/end directions are still specified in accessory material coords.
+    Invert the smoothstep arc-length mapping used by map_coords_to_by_arclen
+    to locate each anchor on the avatar. Apply the shift BEFORE polar lookup.
+    The tilt axes remain accessory-oriented (rot_deg is undone here).
+    """
+    src_ts = np.asarray(avatar_core.key_ts, dtype=np.float64)
+    tgt_ts = np.asarray(accessory_core.key_ts, dtype=np.float64)
+    _, src_arc = avatar_core.calc_curve_length()
+    _, tgt_arc = accessory_core.calc_curve_length()
+    src_arc = np.asarray(src_arc, dtype=np.float64)
+    tgt_arc = np.asarray(tgt_arc, dtype=np.float64)
+    src_0, src_1 = (float(adapt_arg[k]) for k in ('src_0', 'src_1'))
+    tgt_0, tgt_1 = (float(adapt_arg[k]) for k in ('tgt_0', 'tgt_1'))
+    a0, a1 = np.interp([src_0, src_1], src_ts, src_arc)
+    b0, b1 = np.interp([tgt_0, tgt_1], tgt_ts, tgt_arc)
+    if abs(a1 - a0) < 1e-12 or abs(b1 - b0) < 1e-12:
+        raise ValueError('post-wrap accessory tilt requires nonzero source and target arc spans')
+    arc = np.interp(avatar_coords, src_ts, src_arc)
+    shifts = []
+    for key in ('tilt_u', 'tilt_v'):
+        angle = float(adapt_arg.get(key) or 0.0)
+        if angle == 0.0:
+            shifts.append(0.0)
+            continue
+        anchor = float(adapt_arg.get(key + '_anchor', tgt_1))
+        end = float(adapt_arg.get(key + '_end', tgt_0))
+        if not (np.isfinite(angle) and abs(angle) < 90.0
+                and np.isfinite(anchor) and 0.0 <= anchor <= 1.0
+                and np.isfinite(end) and 0.0 <= end <= 1.0):
+            raise ValueError('post-wrap accessory tilt needs |angle| < 90 and anchor/end in [0,1]')
+        # Inverse of u*u*(3-2*u). Outside the fitted interval, extend the
+        # interval secant rather than silently snapping an external anchor.
+        t = (np.interp(anchor, tgt_ts, tgt_arc) - b0) / (b1 - b0)
+        if 0.0 <= t <= 1.0:
+            u = 0.5 - np.sin(np.arcsin(1.0 - 2.0 * t) / 3.0)
+        else:
+            u = t
+        anchor_arc = a0 + u * (a1 - a0)
+        direction = np.sign(end - anchor) * np.sign(b1 - b0) * np.sign(a1 - a0)
+        distance = np.maximum(direction * (arc - anchor_arc), 0.0)
+        shifts.append(np.tan(np.deg2rad(angle)) * distance)
+    du, dv = shifts
+    c, sn = np.cos(delta_theta), np.sin(delta_theta)
+    # W rotates the avatar query by +rot_deg; use R(-rot_deg) for the
+    # displacement so tilt_u/v retain their accessory-oriented axes.
+    return (u_centered - (c * du + sn * dv),
+            v_centered - (-sn * du + c * dv))
 
 
 class _LocalizeMixin:
@@ -1406,6 +1460,14 @@ class _LocalizeMixin:
 
         u_avatar_c = u_avatar - cu_src
         v_avatar_c = v_avatar - cv_src
+        # Inverse queries apply the tilt before the wrap lookup, which
+        # means the forward accessory deformation tilts AFTER wrapping.
+        tilt_after_wrap = wrap_tilt_after_wrap(adapt_arg)
+        if tilt_after_wrap and any(float(adapt_arg.get(k) or 0.0) != 0.0
+                                 for k in ('tilt_u', 'tilt_v')):
+            u_avatar_c, v_avatar_c = _wrap_tilt_inverse_uv(
+                self, accessory_curve_handle.core, avatar_coords, adapt_arg,
+                u_avatar_c, v_avatar_c, delta_theta)
         rho_avatar = np.sqrt(u_avatar_c ** 2 + v_avatar_c ** 2)
         theta_avatar = np.arctan2(v_avatar_c, u_avatar_c)
 
@@ -2272,7 +2334,7 @@ class _LocalizeMixin:
 
         # Tilt in local U direction
         tilt_u = adapt_arg.get("tilt_u", None)
-        if tilt_u is not None:
+        if tilt_u is not None and not tilt_after_wrap:
             if adapt_arg.get("adapt_debug_counts", True):
                 print("tilt u")
             tilt_u_anchor = adapt_arg.get("tilt_u_anchor", tgt_1)
@@ -2286,7 +2348,7 @@ class _LocalizeMixin:
 
         # Tilt in local V direction
         tilt_v = adapt_arg.get("tilt_v", None)
-        if tilt_v is not None:
+        if tilt_v is not None and not tilt_after_wrap:
             tilt_v_anchor = adapt_arg.get("tilt_v_anchor", tgt_1)
             tilt_v_end = adapt_arg.get("tilt_v_end", tgt_0)
             #print(v_acc)

@@ -22,6 +22,7 @@ import math
 
 import numpy as np
 from scipy.optimize import least_squares
+from ngc.wrap_tilt import wrap_tilt_after_wrap
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,14 @@ def _wrap_reference_radius(curve, s):
     if not np.all(np.isfinite(reference)) or np.any(reference <= 0.0):
         raise ValueError("Non-positive wrap-radius reference for seam optimization")
     return float(np.interp(float(s), s_bins, reference))
+
+
+def _reject_post_wrap_tilt_for_query_seams(item):
+    # Query-space seams still assume the legacy model-space tilt.
+    if (wrap_tilt_after_wrap(item)
+            and any(float(item.get(k) or 0.0) != 0.0 for k in ('tilt_u', 'tilt_v'))):
+        raise ValueError("Active query seam optimization does not support "
+                         "post-wrap accessory tilt; use post-SDF seams or explicitly set wrap_tilt_order: before_wrap")
 
 
 def _radial_query_scale(item, accessory_curve, source_s):
@@ -982,6 +991,7 @@ def build_seam_plan(adaptations, group_settings, curve_lookup):
                 raise ValueError(
                     f"Seam fitting needs positive finite scale in {group_name}"
                 )
+            _reject_post_wrap_tilt_for_query_seams(item)
             fit_item = dict(item)
             fit_item["_seam_accessory_curve"] = curve_lookup(item["accessory_key"])
             if wrap:
@@ -1467,6 +1477,8 @@ def warp_accessory_queries(accessory_data, avatar_data, corrections, adapt_arg=N
     """
     if not corrections:
         return accessory_data
+    if adapt_arg is not None:
+        _reject_post_wrap_tilt_for_query_seams(adapt_arg)
     source_s = np.asarray(avatar_data["coords"]).reshape(-1)
     local = np.asarray(accessory_data["samples_local"])
     if len(source_s) != len(local):

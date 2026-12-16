@@ -70,7 +70,7 @@ def wrap_radius_stub(_curve, coords, theta, _wrap, _theta_bins, _s_bins):
 
 
 class WrapParity(TestCase):
-    def check(self, *, wrap, tilt=False, snug=False):
+    def check(self, *, wrap, tilt=False, snug=False, after_wrap=False):
         rng = np.random.default_rng(118)
         points = np.empty((1503, 3), dtype=np.float64)
         points[:, 0] = rng.uniform(-.45, .55, len(points))
@@ -87,12 +87,25 @@ class WrapParity(TestCase):
         }
         if tilt:
             arg.update(tilt_v=-1.5, tilt_v_anchor=.1, tilt_v_end=.7)
+            if not after_wrap:
+                arg['wrap_tilt_order'] = 'before_wrap'
         if snug:
             arg['avatar_snug_scale_field'] = object()
-        legacy = CurveFixture()
-        optimized = CurveFixture()
-        arg0 = {**arg, 'accessory_curve_handle': type('Accessory', (), {'core': CurveFixture()})()}
-        arg1 = {**arg, 'accessory_curve_handle': type('Accessory', (), {'core': CurveFixture()})(),
+        class ArcFixture(CurveFixture):
+            def __init__(self):
+                super().__init__()
+                self.key_ts = np.linspace(0., 1., 6)
+
+            def calc_curve_length(self):
+                return 1., self.key_ts.copy()
+
+            map_coords_to_by_arclen = _LocalizeMixin.map_coords_to_by_arclen
+
+        fixture = ArcFixture if after_wrap else CurveFixture
+        legacy = fixture()
+        optimized = fixture()
+        arg0 = {**arg, 'accessory_curve_handle': type('Accessory', (), {'core': fixture()})()}
+        arg1 = {**arg, 'accessory_curve_handle': type('Accessory', (), {'core': fixture()})(),
                 'sdf_localize_after_gate': True}
         with mock.patch.object(localize_module, 'interpolate_wrap_radius1', wrap_radius_stub):
             with contextlib.redirect_stdout(io.StringIO()):
@@ -114,6 +127,9 @@ class WrapParity(TestCase):
 
     def test_cone_wrap_with_tilt_and_snug_field(self):
         self.check(wrap=True, tilt=True, snug=True)
+
+    def test_default_post_wrap_tilt_with_snug_field(self):
+        self.check(wrap=True, tilt=True, snug=True, after_wrap=True)
 
     def test_combined_rigid_piece(self):
         self.check(wrap=False)

@@ -460,7 +460,7 @@ class SeamTests(unittest.TestCase):
             {'name': 'cone_b', 'target_key': 'avatar|body', 'accessory_key': 'cone|cone',
              'src_0': .2, 'src_1': .55, 'tgt_0': .7, 'tgt_1': .9,
              'scale': 1.05, 'wrap_radius': True, 'rigid_radius': False,
-             'wrap_angular_follow': 0.0, 'tilt_u': -3.0,
+             'wrap_angular_follow': 0.0, 'wrap_tilt_order': 'before_wrap', 'tilt_u': -3.0,
              'tilt_u_anchor': .7, 'tilt_u_end': .9,
              'mode': 'direct', 'blend_group': 'cone'},
         ]
@@ -515,6 +515,7 @@ class SeamTests(unittest.TestCase):
             'wrap_radius': True,
             'accessory_curve_handle': Curve(),
             'tgt_0': .7, 'tgt_1': .9,
+            'wrap_tilt_order': 'before_wrap',
             'tilt_u': tilt_deg, 'tilt_u_anchor': .7, 'tilt_u_end': .9,
         }
         out = warp_accessory_queries(
