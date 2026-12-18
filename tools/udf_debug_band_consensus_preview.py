@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -27,19 +28,22 @@ DEFAULT_BANDS = (0.01, 0.02, 0.03, 0.05)
 
 def owner_plan(common_yaml):
     cfg = yaml.safe_load(Path(common_yaml).read_text(encoding='utf-8'))
-    parts = cfg['root_leaves']['parts']
-    part_names = list(parts)  # Matches named-part RootLeafPlan insertion order.
-    assignment = {}
-    for i, part_name in enumerate(part_names):
-        for index in parts[part_name]['adaptation_indices']:
-            index = int(index)
-            if index in assignment:
-                raise ValueError(f'Adaptation {index} appears in multiple parts')
-            assignment[index] = i
-    if sorted(assignment) != list(range(len(cfg['adaptations']))):
-        raise ValueError('Common YAML does not assign every adaptation exactly once')
-    return part_names, assignment
+    # Use the SDF's canonical ownership resolver (including part ordering).
+    # Import the standalone module without loading app/__init__.py, which
+    # imports the neural agents and their GPU dependencies.
+    app_dir = str(Path(__file__).resolve().parents[1] / 'src' / 'app')
+    if app_dir not in sys.path:
+        sys.path.insert(0, app_dir)
+    from root_leaf_combination import build_root_leaf_plan
 
+    plan = build_root_leaf_plan(cfg['adaptations'], cfg['root_leaves'])
+    if plan is None:
+        raise ValueError('Common YAML requires root_leaves for UDF consensus')
+    part_names = list(plan.part_names)
+    part_ids = {name: i for i, name in enumerate(part_names)}
+    assignment = {index: part_ids[part]
+                  for index, part in plan.item_to_part.items()}
+    return part_names, assignment
 
 def find_one(directory, pattern):
     matches = sorted(Path(directory).glob(pattern))
