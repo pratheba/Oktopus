@@ -1,0 +1,195 @@
+# EDIT THIS FILE: shared geometry/ownership for nov25_adapt_trex1_puffer
+# Generated SDF and UDF YAMLs both inherit these adaptations, in exact order.
+# Extracted from: nov25_adapt_trex1_puffer_sdf_optimization.yaml
+adaptations:
+
+- target_key: trex_13_v2|body
+  accessory_key: puffer_3_v1|body
+  mode: direct
+  cache_as: trex_puffer_body
+  src_0: 0.0
+  src_1: 0.4
+  tgt_0: 0.1
+  tgt_1: 0.8
+  scale: 0.9
+  rot_deg: 0.0
+  wrap_radius: true
+  rigid_radius: false
+  tilt_v: 0.0
+  tilt_v_anchor: 0.9
+  tilt_v_end: 0.1
+  use_accessory_support_clamp: true
+  support_rho_limit: 1.0
+  support_w_limit: 999.0
+  support_positive_value: 1.0
+  support_clamp_verbose: true
+  auto_avatar_snug_field: true
+  snug_field_n_s: 24
+  snug_field_n_theta: 48
+  snug_surface_band: 0.01
+  snug_target_gap: 0.05
+  snug_gain: 3.0
+  snug_min_scale: 0.0
+  snug_max_scale: 1.2
+  snug_min_count: 6
+  snug_smooth_s: 0.75
+  snug_smooth_theta: 0.75
+  snug_debug: true
+  accessory_offset_mode: none
+  use_soft_snug: true
+  local_offset_strength: 0.15
+  local_offset_band: 0.03
+  local_offset_gate_sigma: 0.01
+  use_hard_avatar_clamp: true
+  hard_clearance: 0.001
+  avatar_clearance: 0.001
+  cut_avatar: false
+  name: body
+
+
+
+- target_key: trex_13_v2|front_r_leg
+  accessory_key: puffer_3_v1|l_arm
+  mode: direct
+  cache_as: trex_puffer_front_r_leg
+  src_0: 0.0
+  src_1: 0.9
+  tgt_0: 0.2
+  tgt_1: 0.9
+  scale: 0.9
+  rot_deg: 0.0
+  wrap_radius: true
+  rigid_radius: false
+  auto_avatar_snug_field: true
+  snug_field_n_s: 12
+  snug_field_n_theta: 48
+  snug_surface_band: 0.01
+  snug_target_gap: 0.05
+  snug_gain: 2.0
+  snug_min_scale: 0.8
+  snug_max_scale: 1.4
+  snug_min_count: 6
+  snug_smooth_s: 0.75
+  snug_smooth_theta: 0.75
+  snug_debug: true
+  accessory_offset_mode: none
+  use_soft_snug: true
+  local_offset_strength: 0.15
+  local_offset_band: 0.03
+  local_offset_gate_sigma: 0.01
+  use_hard_avatar_clamp: true
+  hard_clearance: 1.0e-05
+  avatar_clearance: 1.0e-05
+  cut_avatar: false
+  name: front_r_leg
+
+- target_key: trex_13_v2|front_l_leg
+  accessory_key: puffer_3_v1|l_arm
+  mode: direct
+  cache_as: trex_puffer_front_l_leg_1
+  src_0: 0.0
+  src_1: 0.6
+  tgt_0: 0.4
+  tgt_1: 0.8
+  scale: 0.9
+  rot_deg: 0.0
+  wrap_radius: true
+  rigid_radius: false
+  blend_group: l_leg
+  mesh_blend_delta: 0.005
+  auto_avatar_snug_field: true
+  snug_field_n_s: 12
+  snug_field_n_theta: 48
+  snug_surface_band: 0.01
+  snug_target_gap: 0.05
+  snug_gain: 2.0
+  snug_min_scale: 0.8
+  snug_max_scale: 1.4
+  snug_min_count: 6
+  snug_smooth_s: 0.75
+  snug_smooth_theta: 0.75
+  snug_debug: true
+  accessory_offset_mode: local
+  use_soft_snug: true
+  local_offset_strength: 0.15
+  local_offset_band: 0.03
+  local_offset_gate_sigma: 0.01
+  use_hard_avatar_clamp: true
+  hard_clearance: 1.0e-05
+  avatar_clearance: 1.0e-05
+  cut_avatar: false
+  name: front_l_leg_1
+
+- target_key: trex_13_v2|front_l_leg
+  accessory_key: puffer_3_v1|l_arm
+  mode: direct
+  cache_as: trex_puffer_front_l_leg_2
+  src_0: 0.6
+  src_1: 0.9
+  tgt_0: 0.5
+  tgt_1: 0.9
+  scale: 0.9
+  rot_deg: 0.0
+  wrap_radius: true
+  rigid_radius: false
+  blend_group: l_leg
+  mesh_blend_delta: 0.005
+  auto_avatar_snug_field: true
+  snug_field_n_s: 12
+  snug_field_n_theta: 48
+  snug_surface_band: 0.01
+  snug_target_gap: 0.05
+  snug_gain: 2.0
+  snug_min_scale: 0.8
+  snug_max_scale: 1.4
+  snug_min_count: 6
+  snug_smooth_s: 0.75
+  snug_smooth_theta: 0.75
+  snug_debug: true
+  accessory_offset_mode: local
+  use_soft_snug: true
+  local_offset_strength: 0.15
+  local_offset_band: 0.03
+  local_offset_gate_sigma: 0.01
+  use_hard_avatar_clamp: true
+  hard_clearance: 1.0e-05
+  avatar_clearance: 1.0e-05
+  cut_avatar: false
+  name: front_l_leg_2
+
+root_leaves:
+  root: body 
+  output_mode: separate_parts
+  export_legacy_combined: false
+  parts:
+    body:
+      adaptation_name: body
+    front_l_leg:
+      blend_group: l_leg
+      attach_to: body
+    front_r_leg:
+      blend_group: front_r_leg
+      attach_to: body
+blend_groups:
+  l_leg:
+    seam_optimization:
+      enabled: true
+      optimize_radius: true
+      optimize_position: true
+      radius_mode: anisotropic
+      max_radius_change: 0.2
+      max_anisotropic_change: 0.15
+      max_position_change: 0.05
+      transition_fraction: 0.2
+      position_sample_window: 0.025
+  r_leg:
+    seam_optimization:
+      enabled: true
+      optimize_radius: true
+      optimize_position: true
+      radius_mode: anisotropic
+      max_radius_change: 0.2
+      max_anisotropic_change: 0.15
+      max_position_change: 0.05
+      transition_fraction: 0.2
+      position_sample_window: 0.025
