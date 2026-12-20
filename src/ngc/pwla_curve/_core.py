@@ -289,16 +289,26 @@ class _CoreMixin:
 
 
     def set_resamples(self, points, z_axis0):
-        if z_axis0 is None:
-            z_axis0 = self.z_axis[0]
-        # new points can be different in number
-        new_ts = self.keypoints_segment_length(points)
-        #print(new_ts)
-        #edge_vec = points[1:] - points[:-1]
-        #edge_lengths = np.linalg.norm(edge_vec, axis=1)
-        #curve_length = np.sum(edge_lengths)
-        #ts = np.cumsum(np.r_[0., edge_lengths]) / curve_length
+        """Repose a skeleton while transporting its initial frame correctly.
 
+        With no explicit target normal, rotate the OLD initial normal through
+        the shortest rotation from old tangent to new tangent.  Merely
+        projecting the unchanged old normal onto the new normal plane flips
+        its sign when a rigid pose passes 90 degrees.
+        """
+        points = np.asarray(points, dtype=np.float64)
+        if z_axis0 is None:
+            old_t0 = self.estimate_tangent(self.key_points)[0].copy()
+            old_z0 = np.asarray(self.z_axis[0], dtype=np.float64).copy()
+            new_t0 = self.estimate_tangent(points)[0]
+            z_axis0 = self.rotation_from_vectors(old_t0, new_t0) @ old_z0
+        else:
+            # Explicit pose normal is already in the new world frame.
+            z_axis0 = np.asarray(z_axis0, dtype=np.float64)
+            if z_axis0.shape != (3,):
+                raise ValueError('pose z_axis must be a 3-vector in world coordinates')
+
+        new_ts = self.keypoints_segment_length(points)
         new_key_train_radius = self.interpolate(new_ts, radius=True, radius_type='train')['radius']
         if getattr(self, 'key_cylinder_radius', None) is not None:
             new_key_cylinder_radius = self.interpolate(new_ts, radius=True, radius_type='cylinder')['radius']
@@ -306,11 +316,12 @@ class _CoreMixin:
             new_key_cylinder_radius = new_key_train_radius.copy()
 
         if (getattr(self, 'key_wrap_radius', None) is not None) and (self.wrap_s_bins is not None):
-            new_key_wrap_radius = np.stack([np.interp(new_ts, self.wrap_s_bins, self.key_wrap_radius[:,j]) for j in range(self.key_wrap_radius.shape[1])], axis=1)
+            new_key_wrap_radius = np.stack([
+                np.interp(new_ts, self.wrap_s_bins, self.key_wrap_radius[:, j])
+                for j in range(self.key_wrap_radius.shape[1])
+            ], axis=1)
         else:
             new_key_wrap_radius = None
-        #print(new_key_wrap_radius)
-        #exit()
 
         self.key_points = points
         self.key_ts = new_ts
@@ -318,26 +329,15 @@ class _CoreMixin:
         self.key_train_radius = new_key_train_radius
         self.key_cylinder_radius = new_key_cylinder_radius
         self.key_wrap_radius = new_key_wrap_radius
-
         self.wrap_s_bins = new_ts if new_key_wrap_radius is not None else self.wrap_s_bins
-        self.wrap_radius_max = np.max(new_key_wrap_radius, axis=1) if new_key_wrap_radius is not None else self.wrap_radius_max
+        self.wrap_radius_max = (np.max(new_key_wrap_radius, axis=1)
+                                if new_key_wrap_radius is not None else self.wrap_radius_max)
 
-        x_axis = self.estimate_tangent(self.key_points)
-        self.z_axis = self.propagate_z_axis(x_axis, z_axis0)
-
-        y_axis = np.cross(self.z_axis, x_axis)
-        y_axis /= (np.linalg.norm(y_axis, axis=1, keepdims=True) + 1e-12)
-
-        self.z_axis = np.cross(x_axis, y_axis)
-        self.z_axis /= (np.linalg.norm(self.z_axis, axis=1, keepdims=True) + 1e-12)
-
-        self.key_frame = np.concatenate([
-            x_axis.reshape(-1,1,3),
-            y_axis.reshape(-1,1,3),
-            self.z_axis.reshape(-1,1,3)
-        ], axis=1)
-        #self.rotation = Rotation.from_matrix(self.key_frame)
-        #self.rot_slerp = Slerp(self.key_ts, self.rotation)
+        # Use the same parallel transport frame constructor as update(),
+        # seeded with the *transported* normal.  Unlike repeated projection,
+        # this preserves orientation through turns beyond 90 degrees.
+        self.z_axis = np.broadcast_to(z_axis0, points.shape).copy()
+        self.update_frame()
         self.flag_points = True
 
     def set_frame(self, new_frame):

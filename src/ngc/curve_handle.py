@@ -196,6 +196,10 @@ class CurveHandle():
         kf[:,1,:] = new_y
         kf[:,2,:] = new_z
         self.core.set_frame(kf)
+        # Keep the explicitly twisted frames; grid filtering must not rebuild
+        # them from the pre-tilt seed and discard the per-keypoint twist.
+        self.core.z_axis = kf[:, 2, :].copy()
+        self._explicit_tilt_frame = True
 
 
     def apply_translation(self, offset):
@@ -297,7 +301,8 @@ class CurveHandle():
     def filter_grid(self, mc_grid):
         # find grid points around the cylinder
         self.core.update_coords()
-        self.core.update_frame()
+        if not getattr(self, '_explicit_tilt_frame', False):
+            self.core.update_frame()
         samples, kidx = self.cyl_mesh.filter_grid(mc_grid)
         # calculate the neareast points and find inside points
         samples_data, inside = self.core.localize_samples(samples)

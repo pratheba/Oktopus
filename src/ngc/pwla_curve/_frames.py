@@ -137,19 +137,34 @@ class _FramesMixin:
         return np.asarray(final_z)
 
     def rotation_from_vectors(self, a, b):
-         v = np.cross(a, b)
-         c = np.dot(a, b)
+        """Proper shortest-arc rotation, including antiparallel tangents.
 
-         if np.linalg.norm(v) < 1e-8:
-             return np.eye(3)
+        The previous near-zero-cross-product shortcut returned identity for
+        BOTH parallel and antiparallel vectors.  For a 180-degree bend that
+        leaves the frame tangent pointing the wrong way.
+        """
+        a = np.asarray(a, dtype=np.float64)
+        b = np.asarray(b, dtype=np.float64)
+        a = a / (np.linalg.norm(a) + 1e-12)
+        b = b / (np.linalg.norm(b) + 1e-12)
+        v = np.cross(a, b)
+        c = float(np.clip(np.dot(a, b), -1.0, 1.0))
+        vnorm = np.linalg.norm(v)
 
-         vx = np.array([
-              [0, -v[2], v[1]],
-              [v[2], 0, -v[0]],
-              [-v[1], v[0], 0]
-              ])
-         R = np.eye(3) + vx + vx @ vx * (1.0 / (1.0 + c))
-         return R
+        if vnorm < 1e-8:
+            if c > 0.0:
+                return np.eye(3)
+            # At exactly 180 degrees the rotation axis is ambiguous.
+            # Choose a stable perpendicular axis rather than identity.
+            ref = np.eye(3)[int(np.argmin(np.abs(a)))]
+            axis = np.cross(a, ref)
+            axis /= np.linalg.norm(axis) + 1e-12
+            return -np.eye(3) + 2.0 * np.outer(axis, axis)
+
+        vx = np.array([[0.0, -v[2], v[1]],
+                       [v[2], 0.0, -v[0]],
+                       [-v[1], v[0], 0.0]])
+        return np.eye(3) + vx + (vx @ vx) * ((1.0 - c) / (vnorm * vnorm))
 
     # Parallel transport frame
     def update_frame(self):
