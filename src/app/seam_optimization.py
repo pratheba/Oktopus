@@ -1,4 +1,4 @@
-"""Group-local surface seam fitting for rigid-radius accessory adaptations.
+"""Group-local surface seam fitting for rigid and directional wrap adaptations.
 
 The fit is deliberately low-cost: it uses the accessory curve plus a bounded
 sample of accessory-owned surface points and modifies model queries before
@@ -97,16 +97,92 @@ def _reject_post_wrap_tilt_for_query_seams(item):
                          "post-wrap accessory tilt; use post-SDF seams or explicitly set wrap_tilt_order: before_wrap")
 
 
-def _radial_query_scale(item, accessory_curve, source_s):
-    """Physical accessory-radius / avatar-radius scale before seam correction.
+def _directional_wrap(item):
+    """Whether wrap radius genuinely depends on the source transverse angle."""
+    return bool(item.get("wrap_radius", False)) and abs(
+        float(item.get("wrap_angular_follow", 1.0))
+    ) > 1e-12
 
-    Rigid mode uses the YAML global scale directly.  For wrap mode we support
-    the exact angle-independent case (``wrap_angular_follow: 0``), which is the
-    cone configuration: ``scale * target_wrap_ref / avatar_wrap_ref``.
 
-    Angle-following wrap is deliberately rejected for now because its inverse
-    map is directional and must be fitted per angular sample rather than with a
-    single scalar conversion.
+def _mapped_s_for_wrap(item, source_s):
+    """Use the production arclength/ease map when the real cores expose it.
+
+    Test doubles without the production method keep the historical linear map.
+    """
+    source_curve = item.get("_seam_target_curve")
+    accessory_curve = item.get("_seam_accessory_curve")
+    if source_curve is None or accessory_curve is None:
+        return _mapped_s(item, source_s)
+    mapper = getattr(source_curve.core, "map_coords_to_by_arclen", None)
+    if mapper is None:
+        return _mapped_s(item, source_s)
+    mapped = mapper(
+        np.asarray([source_s], dtype=np.float64), accessory_curve.core,
+        float(item["src_0"]), float(item["src_1"]),
+        float(item["tgt_0"]), float(item["tgt_1"]),
+    )
+    return float(np.asarray(mapped, dtype=np.float64).reshape(-1)[0])
+
+
+def _full_wrap_field(curve):
+    """The same directional table selected by production unrebinned mapping."""
+    core = curve.core
+    field = getattr(core, "key_wrap_radius_full", None)
+    positions = getattr(core, "wrap_s_bins_full", None)
+    if field is None or positions is None:
+        raise ValueError(
+            "Angle-aware seam optimization needs key_wrap_radius_full and "
+            "wrap_s_bins_full on both the avatar and accessory"
+        )
+    field = np.asarray(field, dtype=np.float64)
+    positions = np.asarray(positions, dtype=np.float64).reshape(-1)
+    if (field.ndim != 2 or field.shape[0] != positions.size
+            or positions.size < 2 or field.shape[1] < 2
+            or not np.all(np.diff(positions) > 0)
+            or not np.all(np.isfinite(field)) or np.any(field <= 0)):
+        raise ValueError("Invalid positive directional wrap field for seam fitting")
+    theta_bins = getattr(core, "wrap_theta_bins", None)
+    if theta_bins is None or len(theta_bins) != field.shape[1]:
+        theta_bins = np.linspace(-np.pi, np.pi, field.shape[1], endpoint=False)
+    theta_bins = np.asarray(theta_bins, dtype=np.float64).reshape(-1)
+    if not np.all(np.isfinite(theta_bins)) or not np.all(np.diff(theta_bins) > 0):
+        raise ValueError("Invalid directional wrap theta bins")
+    return field, positions, theta_bins
+
+
+def _directional_wrap_lookup(curve, s, theta):
+    """O(N) angle-first/longitude-second interpolation matching the runtime.
+
+    Uses precisely the angle wrapping, theta bin indices and s clamping of
+    curve_functions._interpolate.interpolate_wrap_radius1 (the 0061 algorithm).
+    """
+    field, s_bins, theta_bins = _full_wrap_field(curve)
+    angle = np.asarray(theta, dtype=np.float64)
+    original_shape = angle.shape
+    angle = angle.reshape(-1)
+    theta0 = theta_bins[0]
+    dt = theta_bins[1] - theta0
+    wrapped = ((angle - theta0) % (2.0 * np.pi)) + theta0
+    t = (wrapped - theta0) / dt
+    f = np.floor(t)
+    i0 = f.astype(np.int64) % field.shape[1]
+    i1 = (i0 + 1) % field.shape[1]
+    w = t - f
+    ss = float(np.clip(s, s_bins[0], s_bins[-1]))
+    j1 = int(np.clip(np.searchsorted(s_bins, ss, side="right"), 1, len(s_bins)-1))
+    j0 = j1 - 1
+    ws = (ss - s_bins[j0]) / (s_bins[j1] - s_bins[j0])
+    r0 = (1-w)*field[j0,i0] + w*field[j0,i1]
+    r1 = (1-w)*field[j1,i0] + w*field[j1,i1]
+    return (r0 + ws*(r1-r0)).reshape(original_shape)
+
+
+def _radial_query_scale(item, accessory_curve, source_s, theta_source=None):
+    """Query rho_acc/rho_avatar scale, including directional wrap when asked.
+
+    theta_source is a source/avatar-local *physical* angle, not an angle in
+    normalized neural-network coordinates.  A scalar return is only valid for
+    angle-independent maps; otherwise the caller must supply theta_source.
     """
     scale = float(item.get("scale", 1.0))
     if not np.isfinite(scale) or scale <= 0.0:
@@ -114,10 +190,8 @@ def _radial_query_scale(item, accessory_curve, source_s):
 
     if bool(item.get("wrap_radius", False)):
         alpha = float(item.get("wrap_angular_follow", 1.0))
-        if abs(alpha) > 1e-12:
-            raise ValueError(
-                "Wrap seam optimization currently requires wrap_angular_follow: 0.0"
-            )
+        if not np.isfinite(alpha):
+            raise ValueError("wrap_angular_follow must be finite")
         if item.get("wrap_adapt_n_keypoints", None) is not None:
             raise ValueError(
                 "Wrap seam optimization does not yet mirror wrap_adapt_n_keypoints; "
@@ -130,22 +204,73 @@ def _radial_query_scale(item, accessory_curve, source_s):
         avatar_curve = item.get("_seam_target_curve")
         if avatar_curve is None:
             raise ValueError("Wrap seam optimization is missing the avatar target curve")
-        target_s = _mapped_s(item, source_s)
+        target_s = (_mapped_s_for_wrap(item, source_s) if abs(alpha)>1e-12
+                    else _mapped_s(item, source_s))
         src_ref = _wrap_reference_radius(avatar_curve, source_s)
         tgt_ref = _wrap_reference_radius(accessory_curve, target_s)
-        value = scale * tgt_ref / max(src_ref, 1e-12)
+        value = scale * tgt_ref / (src_ref + 1e-12)
+        if abs(alpha) > 1e-12:
+            if theta_source is None:
+                raise ValueError("Directional wrap seam needs theta_source samples")
+            theta_source = np.asarray(theta_source, dtype=np.float64)
+            theta_target = theta_source + math.radians(float(item.get("rot_deg", 0.0)))
+            r_src = _directional_wrap_lookup(avatar_curve, source_s, theta_source)
+            r_tgt = _directional_wrap_lookup(accessory_curve, target_s, theta_target)
+            angular_ratio = ((r_tgt / (tgt_ref + 1e-12)) /
+                             (r_src / (src_ref + 1e-12)))
+            value = value * np.power(np.maximum(angular_ratio, 1e-8), alpha)
         if "wrap_scale_min" in item or "wrap_scale_max" in item:
-            value = float(np.clip(
+            value = np.clip(
                 value,
                 float(item.get("wrap_scale_min", 0.25)),
                 float(item.get("wrap_scale_max", 4.0)),
-            ))
+            )
+        if not np.all(np.isfinite(value)) or np.any(np.asarray(value) <= 0.0):
+            raise ValueError("Non-positive directional seam wrap query scale")
         return value
 
     if bool(item.get("rigid_radius", False)):
         return scale
 
     raise ValueError("Seam optimization needs rigid_radius or wrap_radius mapping")
+
+
+def _directional_common_surface_ring(
+    item, profile, source_s, half_window,
+    log_scale_uv=None, angular_coeffs=None, translation_uv=None,
+):
+    """Map a model surface ring back to avatar UV using the *actual* wrap map.
+
+    The runtime forward query is rho_acc=rho_avatar*k(s,theta_avatar) and
+    theta_acc=theta_avatar+rot_deg.  Its radial inverse on a model surface
+    sample is rho_avatar=rho_acc/k(s,theta_acc-rot_deg).  Crucially we apply
+    the fitted geometry corrections and query translation BEFORE computing
+    this angle: the scale cannot be evaluated once per ring or at its center.
+    """
+    target_s = _mapped_s_for_wrap(item, source_s)
+    ring_uv, _ = _cross_section_points(profile, target_s, half_window)
+    local = np.asarray(ring_uv, dtype=np.float64).copy()
+    accessory_curve = item["_seam_accessory_curve"]
+    # Runtime query_warp scales about pivot = -(tloc + tilt + fitted position).
+    # Consequently the inverse geometry map first ADDS the whole offset, then
+    # applies the U/V and angular scales to that offset as well as the ring.
+    # Scaling the ring before adding tloc would not match warp_accessory_queries.
+    local += _manual_tloc_uv(item) + _tilt_geometry_uv(item, accessory_curve, target_s)
+    if translation_uv is not None:
+        local += np.asarray(translation_uv, dtype=np.float64).reshape(2)
+    if log_scale_uv is not None:
+        local *= np.exp(np.asarray(log_scale_uv, dtype=np.float64).reshape(2))[None, :]
+    if angular_coeffs is not None:
+        theta = np.arctan2(local[:,1], local[:,0])
+        local *= np.exp(_angular_log_field(theta, angular_coeffs))[:, None]
+    angle = np.arctan2(local[:,1], local[:,0]) - math.radians(float(item.get("rot_deg", 0.0)))
+    k = _radial_query_scale(item, accessory_curve, source_s, angle)
+    return _rotate_uv(local / k[:,None], -float(item.get("rot_deg", 0.0)))
+
+
+def _ring_robust_center(ring):
+    """Match _cross_section_points' robust center in the output frame."""
+    return 0.5 * (np.quantile(ring, 0.10, axis=0) + np.quantile(ring, 0.90, axis=0))
 
 
 def _tilt_geometry_uv(item, accessory_curve, target_s):
@@ -375,6 +500,13 @@ def _surface_log_radius_profile(
     field in the *post-U/V-scale accessory-local angle*.  The runtime inverse
     query warp uses the same ordering: undo angular radial scale, then U/V scale.
     """
+    if _directional_wrap(item):
+        common = _directional_common_surface_ring(
+            item, profile, source_s, half_window, log_scale_uv, angular_coeffs
+        )
+        return _angular_log_radius_profile(
+            common - _ring_robust_center(common), n_bins, radius_quantile
+        )
     local = _surface_ring_local(item, profile, source_s, half_window)
     if log_scale_uv is not None:
         logs = np.asarray(log_scale_uv, dtype=np.float64).reshape(2)
@@ -769,8 +901,18 @@ def _fit_angular_tangent_pair(
     slope_r = _bound_angular_field(x[n_coeff:], limit)
     return slope_l, slope_r
 
-def _position_center(item, curve, profile, source_s, radius_factor, half_window):
+def _position_center(item, curve, profile, source_s, radius_factor, half_window, translation_uv=None):
     """Approximate fitted cross-section center in the common avatar UV frame."""
+    if _directional_wrap(item):
+        factors = np.asarray(radius_factor, dtype=np.float64)
+        if factors.ndim == 0:
+            factors = np.repeat(float(factors), 2)
+        common = _directional_common_surface_ring(
+            item, profile, source_s, half_window,
+            log_scale_uv=np.log(np.maximum(factors.reshape(2), 1e-12)),
+            translation_uv=translation_uv,
+        )
+        return _ring_robust_center(common)
     target_s = _mapped_s(item, source_s)
     center = _cross_section_center(profile, target_s, half_window)
     # localize_samples_adapt optionally subtracts a surface-center field before
@@ -801,6 +943,27 @@ def _position_center(item, curve, profile, source_s, radius_factor, half_window)
         factor * center - model_center + _manual_tloc_uv(item) + tilt_uv
     ) / query_scale
     return _rotate_uv(effective_center, -float(item.get("rot_deg", 0.0)))
+
+
+def _wrap_position_jacobian(item, curve, profile, source_s, radius_factor, half_window):
+    """d(physical avatar ring center)/d(accessory-local query translation).
+
+    Needed because an angle-dependent wrap turns a local U/V translation into
+    a *nonlinear* output translation. The old scalar query_scale conversion
+    is correct only when wrap_angular_follow == 0.
+    """
+    eps = 1e-4 * max(_wrap_reference_radius(curve, _mapped_s_for_wrap(item, source_s)), 1.0)
+    columns = []
+    for ax in range(2):
+        delta = np.zeros(2, dtype=np.float64)
+        delta[ax] = eps
+        pos = _position_center(item, curve, profile, source_s, radius_factor, half_window, delta)
+        neg = _position_center(item, curve, profile, source_s, radius_factor, half_window, -delta)
+        columns.append((pos-neg)/(2*eps))
+    jac = np.column_stack(columns)
+    if not np.all(np.isfinite(jac)) or np.linalg.cond(jac)>1e6:
+        raise ValueError("Degenerate directional wrap seam translation Jacobian")
+    return jac
 
 
 def _smooth_fade(source_s, seam_s, half_width):
@@ -998,8 +1161,22 @@ def build_seam_plan(adaptations, group_settings, curve_lookup):
                 fit_item["_seam_target_curve"] = curve_lookup(item["target_key"])
             # Validate wrap restrictions up front so a long reconstruction does
             # not fail only after the first adaptation has been inferred.
+            if _directional_wrap(fit_item):
+                if radius_source != "surface":
+                    raise ValueError(
+                        "Directional wrap seam optimization needs radius_source: surface"
+                    )
+                if (fit_item.get("use_src_runtime_uv_center", False)
+                        or fit_item.get("use_tgt_runtime_uv_center", False)):
+                    raise ValueError(
+                        "Directional wrap seam optimizer does not yet support "
+                        "runtime UV center fields"
+                    )
+            theta_probe = (np.array([0.0, 0.8, 1.5], dtype=np.float64)
+                           if _directional_wrap(fit_item) else None)
             _radial_query_scale(
-                fit_item, fit_item["_seam_accessory_curve"], 0.5 * (lo + hi)
+                fit_item, fit_item["_seam_accessory_curve"], 0.5 * (lo + hi),
+                theta_probe,
             )
             prepared_items.append((index, fit_item))
 
@@ -1258,22 +1435,40 @@ def build_seam_plan(adaptations, group_settings, curve_lookup):
                 # common avatar transverse plane, converted to each part's
                 # physical accessory-local tloc frame.
                 gap = center_r - center_l
-                query_scale_l = _radial_query_scale(left, curve_l, seam_s)
-                query_scale_r = _radial_query_scale(right, curve_r, seam_s)
-                pos_l = _bound_translation(
-                    _rotate_uv(
-                        0.5 * gap * query_scale_l,
-                        float(left.get("rot_deg", 0.0)),
-                    ),
-                    max_position,
-                )
-                pos_r = _bound_translation(
-                    _rotate_uv(
-                        -0.5 * gap * query_scale_r,
-                        float(right.get("rot_deg", 0.0)),
-                    ),
-                    max_position,
-                )
+                if _directional_wrap(left):
+                    jac_l = _wrap_position_jacobian(
+                        left, curve_l, profile_l, seam_s, radius_factor_l, sample_window
+                    )
+                    pos_l = _bound_translation(
+                        np.linalg.solve(jac_l, 0.5 * gap), max_position
+                    )
+                else:
+                    jac_l = None
+                    query_scale_l = _radial_query_scale(left, curve_l, seam_s)
+                    pos_l = _bound_translation(
+                        _rotate_uv(
+                            0.5 * gap * query_scale_l,
+                            float(left.get("rot_deg", 0.0)),
+                        ),
+                        max_position,
+                    )
+                if _directional_wrap(right):
+                    jac_r = _wrap_position_jacobian(
+                        right, curve_r, profile_r, seam_s, radius_factor_r, sample_window
+                    )
+                    pos_r = _bound_translation(
+                        np.linalg.solve(jac_r, -0.5 * gap), max_position
+                    )
+                else:
+                    jac_r = None
+                    query_scale_r = _radial_query_scale(right, curve_r, seam_s)
+                    pos_r = _bound_translation(
+                        _rotate_uv(
+                            -0.5 * gap * query_scale_r,
+                            float(right.get("rot_deg", 0.0)),
+                        ),
+                        max_position,
+                    )
 
                 if match_position_tangent:
                     tangent_l = _position_slope(
@@ -1299,14 +1494,16 @@ def build_seam_plan(adaptations, group_settings, curve_lookup):
                         step_r,
                     )
                     tangent_gap = tangent_r - tangent_l
-                    raw_l = _rotate_uv(
-                        0.5 * tangent_gap * query_scale_l,
-                        float(left.get("rot_deg", 0.0)),
-                    )
-                    raw_r = _rotate_uv(
-                        -0.5 * tangent_gap * query_scale_r,
-                        float(right.get("rot_deg", 0.0)),
-                    )
+                    raw_l = (np.linalg.solve(jac_l, 0.5 * tangent_gap)
+                             if jac_l is not None else _rotate_uv(
+                                 0.5 * tangent_gap * query_scale_l,
+                                 float(left.get("rot_deg", 0.0)),
+                             ))
+                    raw_r = (np.linalg.solve(jac_r, -0.5 * tangent_gap)
+                             if jac_r is not None else _rotate_uv(
+                                 -0.5 * tangent_gap * query_scale_r,
+                                 float(right.get("rot_deg", 0.0)),
+                             ))
                     pos_slope_l = _bound_translation(
                         raw_l, max_position / max(width_l, 1e-9)
                     )
