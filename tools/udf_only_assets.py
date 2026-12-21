@@ -15,6 +15,16 @@ import yaml
 
 BANDS = (0.01, 0.02, 0.03, 0.05)
 STAMP = 'udf_only_consensus_provenance.json'
+# Cache validity depends on code too, not just YAML/model settings.
+EVIDENCE_SOURCE_FILES = (
+    'src/app/agent_3dvec_udf.py',
+    'src/app/seam_optimization.py',
+    'src/ngc/pwla_curve/_localize.py',
+    'src/ngc/pwla_curve/_core.py',
+    'src/ngc/pwla_curve/_frames.py',
+    'src/ngc/curve_handle.py',
+    'src/ngc/wrap_tilt.py',
+)
 
 
 def digest(path):
@@ -29,6 +39,10 @@ def signature(args):
         'checkpoint': args.checkpoint,
         'resolution': int(args.resolution),
         'shape': args.shape,
+        'evidence_code_sha256': {
+            name: digest(Path(__file__).resolve().parents[1] / name)
+            for name in EVIDENCE_SOURCE_FILES
+        },
     }
 
 
@@ -62,6 +76,8 @@ def main(argv=None):
     p.add_argument('--checkpoint', required=True)
     p.add_argument('--resolution', type=int, required=True)
     p.add_argument('--shape', required=True)
+    p.add_argument('--require-provenance', action='store_true',
+                   help='Refuse to reuse unstamped UDF meshes in strict workflows')
     args = p.parse_args(argv)
     status, errors = inspect(args.root, args.combined_yaml)
     if status:
@@ -82,6 +98,10 @@ def main(argv=None):
             print('[UDF-only assets] Provenance mismatch in: ' + ', '.join(differences), file=sys.stderr)
             return 5
     else:
+        if args.require_provenance:
+            print('[UDF-only assets] Missing provenance; regenerate UDF-only evidence '
+                  'after code changes.', file=sys.stderr)
+            return 5
         print('[UDF-only assets] Existing meshes complete, but provenance is unrecorded; '
               'verify they correspond to this SDF manually.', file=sys.stderr)
     print('[UDF-only assets] complete:', args.root)

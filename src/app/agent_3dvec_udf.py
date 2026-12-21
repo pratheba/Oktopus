@@ -8,7 +8,7 @@ import trimesh
 
 import app_utils_3dvec as utils
 from agent_3dvec_base import AgentBase
-from seam_optimization import warp_accessory_queries
+from seam_optimization import build_seam_plan, warp_accessory_queries
 from snug_field_io import (
     load_shared_snug_field,
     resolve_shared_snug_field_path,
@@ -180,8 +180,8 @@ class AgentUDF(AgentBase):
         # can reject valid surface samples before the seam correction ever gets
         # a chance to map them back to the learned accessory field.
         #
-        # AgentUDFCut is the only caller that injects _seam_corrections. For
-        # those cut queries, project all finite samples onto the requested source
+        # Both the UDF cutter and standalone UDF-only extraction can inject
+        # _seam_corrections. Project finite samples onto the source interval
         # interval first, defer support judgement to the warped model query, and
         # then evaluate the UDF. Direct UDF extraction without seam corrections
         # keeps the historical localization gate unchanged.
@@ -823,6 +823,19 @@ class AgentUDF(AgentBase):
                 f"{sorted(target_curves)}"
             )
 
+        # Use the same blend-group seam plan as the SDF part_adapt action.
+        # UDF-only meshes are used as *evidence* to cut the SDF, so omitting
+        # this query warp would turn valid seams into false unsupported faces.
+        raw_config = utils.load_yaml_file(arg["adapt_file"])
+        groups = raw_config.get("blend_groups", {}) if isinstance(raw_config, dict) else {}
+        apply_seam_warp = bool(extraction_config.get("udf_apply_seam_warp", True))
+        seam_plan = (build_seam_plan(adaptation_items, groups, self.curve_from_key)
+                     if apply_seam_warp else {})
+        if groups and not apply_seam_warp:
+            print("[udf-only seam] WARNING: group query seam warp disabled")
+        print(f"[udf-only seam] enabled={apply_seam_warp} "
+              f"corrected_adaptations={len(seam_plan)}")
+
         os.makedirs(output_folder, exist_ok=True)
         batch_size = int(extraction_config.get("udf_model_batch_size", 64 ** 3))
 
@@ -857,6 +870,14 @@ class AgentUDF(AgentBase):
                 "accessory_curve_idx": self.feat_dict[accessory_key],
             }
             adapt_arg.update(item)
+            # The SDF split configuration enables this policy, but UDF-only
+            # inference previously defaulted to the legacy pre-localization gate.
+            adapt_arg["sdf_localize_after_gate"] = bool(config.get(
+                "udf_sdf_localize_after_gate", False))
+            if item_index in seam_plan:
+                adapt_arg["_seam_corrections"] = seam_plan[item_index]
+                print(f"[udf-only seam] item={item_index} "
+                      f"corrections={len(seam_plan[item_index])}")
 
             # UDF cannot safely derive this field from unsigned avatar
             # distances. It may reuse the exact signed-SDF field. This is
@@ -878,6 +899,13 @@ class AgentUDF(AgentBase):
                     "[udf shared snug load]",
                     shared_snug_path,
                     snug_field_stats(shared_snug_field),
+                )
+            elif bool(item.get("auto_avatar_snug_field", False)):
+                print(
+                    f"[udf-only alignment WARNING] item={item_index} "
+                    "SDF auto_avatar_snug_field is active, but "
+                    "shared_snug_field is missing. UDF geometry may not "
+                    "match SDF geometry at this adaptation."
                 )
 
             # Never derive a separate snug field in UDF. The injected
@@ -902,9 +930,15 @@ class AgentUDF(AgentBase):
             # UDF grid is never used by DualMesh-UDF.
             support_grid = utils.create_grid_like(mc_grid)
             support_grid.clear_grid()
-            accessory_data, _avatar_data, kidx, _inside = (
+            accessory_data, avatar_data, kidx, _inside = (
                 avatar_curve.filter_grid_adapt(support_grid, adapt_arg)
             )
+            # The near-surface prepass determines the DualMesh extraction bbox.
+            # It must use the same seam-warped queries as the oracle itself.
+            if adapt_arg.get("_seam_corrections"):
+                accessory_data = warp_accessory_queries(
+                    accessory_data, avatar_data, adapt_arg["_seam_corrections"], adapt_arg
+                )
             prepass = self._inference_full_vals(
                 accessory_data,
                 accessory_key,

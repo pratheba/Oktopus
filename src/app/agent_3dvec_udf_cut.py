@@ -2176,6 +2176,9 @@ class AgentUDFCut(AgentUDF):
                 'accessory_curve_idx': self.feat_dict[accessory_key],
             }
             adapt_arg.update(item)
+            adapt_arg['sdf_localize_after_gate'] = bool(
+                extraction_config.get('udf_sdf_localize_after_gate', False)
+            )
             if apply_seam_warp and item_index in seam_plan:
                 adapt_arg['_seam_corrections'] = seam_plan[item_index]
             shared_snug_spec = adapt_arg.get('shared_snug_field')
@@ -2593,6 +2596,9 @@ class AgentUDFCut(AgentUDF):
                     'accessory_curve_idx': self.feat_dict[accessory_key],
                 }
                 adapt_arg.update(item)
+                adapt_arg['sdf_localize_after_gate'] = bool(
+                    extraction_config.get('udf_sdf_localize_after_gate', False)
+                )
                 if apply_seam_warp and index in seam_plan:
                     adapt_arg['_seam_corrections'] = seam_plan[index]
                 snug = adapt_arg.get('shared_snug_field')
@@ -2894,6 +2900,9 @@ class AgentUDFCut(AgentUDF):
                 "accessory_curve_idx": self.feat_dict[accessory_key],
             }
             adapt_arg.update(item)
+            adapt_arg['sdf_localize_after_gate'] = bool(
+                extraction_config.get('udf_sdf_localize_after_gate', False)
+            )
             if apply_seam_warp and item_index in seam_plan:
                 adapt_arg["_seam_corrections"] = seam_plan[item_index]
                 print(

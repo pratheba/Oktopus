@@ -165,7 +165,9 @@ def run(*, sdf, udf_root, owner_npz, common_yaml, out, surface_radius=.025,
         fill_hops=2, min_faces=80, min_area_fraction=.004,
         max_plane_rms=.025, normal_coherent=.87, max_near_fraction=.35,
         seam_protect_hops=2, bands=DEFAULT_BANDS,
-        apply_support_cut=False):
+        apply_support_cut=False, cut_policy='cap_candidates'):
+    if cut_policy not in {'cap_candidates', 'all_unsupported'}:
+        raise ValueError(f'Unsupported multiband cut policy: {cut_policy}')
     sdf, udf_root, owner_npz, out = map(Path, (sdf, udf_root, owner_npz, out))
     mesh = trimesh.load(str(sdf), force='mesh', process=False)
     if not isinstance(mesh, trimesh.Trimesh) or len(mesh.faces) == 0:
@@ -297,21 +299,25 @@ def run(*, sdf, udf_root, owner_npz, common_yaml, out, surface_radius=.025,
                        ('unsupported_raw', unsupported),
                        ('preview_kept', ~candidate)]:
         subsets(mesh, mask, out / f'{name}.ply')
+    # Missing UDF evidence is *unknown*, not proof of empty space. Default to
+    # cutting only supported, planar, low-near-evidence cap candidates.
+    # Strict historical removal of every unsupported face remains opt-in.
+    cut_kept = (~candidate if cut_policy == 'cap_candidates' else supported)
     if apply_support_cut:
-        # Precisely the SDF-face subset exported as supported.ply, *not*
-        # the conservative geometry-cap candidate/veto selection.
-        subsets(mesh, supported, out / 'fused_multiband_support_kept.ply')
-        subsets(mesh, ~supported, out / 'fused_multiband_support_removed.ply')
+        subsets(mesh, cut_kept, out / 'fused_multiband_support_kept.ply')
+        subsets(mesh, ~cut_kept, out / 'fused_multiband_support_removed.ply')
     np.savez_compressed(out / 'consensus.npz',
                         mesh_support=mesh_support, supported=supported,
                         geometry_cap_like=cap_like,
                         near_by_band=cloud_presence, candidate=candidate,
-                        uncertain=uncertain, part_index=part_idx)
+                        uncertain=uncertain, part_index=part_idx,
+                        cut_kept=cut_kept)
     report = {'source_sdf': str(sdf), 'udf_root': str(udf_root),
               'ownership_npz': str(owner_npz), 'source_faces': n,
               'cut_mode': 'multiband_support' if apply_support_cut else 'preview_only',
-              'multiband_support_kept_faces': int(supported.sum()),
-              'multiband_support_removed_faces': int((~supported).sum()),
+              'cut_policy': cut_policy,
+              'multiband_support_kept_faces': int(cut_kept.sum()),
+              'multiband_support_removed_faces': int((~cut_kept).sum()),
               'bands': list(bands), 'surface_radius_world': surface_radius,
               'debug_radius_world': debug_radius, 'supported_faces': int(supported.sum()),
               'unsupported_candidate_faces': int(candidate.sum()),
@@ -320,7 +326,9 @@ def run(*, sdf, udf_root, owner_npz, common_yaml, out, surface_radius=.025,
               'per_part': reports, 'candidate_region_details': cap_regions,
               'warnings': [
                   'Non-destructive output: never modifies original SDF or performs 0103 cleanup.',
-                  'When apply_support_cut is enabled, all faces outside supported are removed in the new output.',
+                  ('Strict mode removes every face without UDF support.'
+                   if cut_policy == 'all_unsupported' else
+                   'Default conservative cut removes only cap candidates; uncertain faces remain.'),
                   'Inspect cut mesh for scattered valid-surface holes before using downstream.',
                   'near_0.010...0.050 are nested point sets, not independent surfaces.',
                   'A missing UDF point is not in itself proof of a physical opening.',
@@ -330,7 +338,8 @@ def run(*, sdf, udf_root, owner_npz, common_yaml, out, surface_radius=.025,
               ]}
     (out / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
     print(f'[consensus] supported={supported.sum()} candidate={candidate.sum()} '
-          f'uncertain={uncertain.sum()} -> {out}', flush=True)
+          f'uncertain={uncertain.sum()} policy={cut_policy} '
+          f'kept={cut_kept.sum()} removed={(~cut_kept).sum()} -> {out}', flush=True)
     return report
 
 
@@ -354,7 +363,10 @@ def main():
     parser.add_argument('--max-near-fraction', type=float, default=.35)
     parser.add_argument('--seam-protect-hops', type=int, default=2)
     parser.add_argument('--apply-support-cut', action='store_true',
-                        help='Also export the actual SDF cut: keep exactly supported faces')
+                        help='Export a cut with the selected support policy')
+    parser.add_argument('--cut-policy', choices=('cap_candidates', 'all_unsupported'),
+                        default='cap_candidates',
+                        help='Conservative caps-only cut (default) or historical strict cut')
     args = parser.parse_args()
     run(sdf=args.sdf, udf_root=args.udf_root,
         owner_npz=args.ownership_npz, common_yaml=args.common_yaml,
@@ -367,7 +379,8 @@ def main():
         normal_coherent=args.normal_coherent,
         max_near_fraction=args.max_near_fraction,
         seam_protect_hops=args.seam_protect_hops,
-        apply_support_cut=args.apply_support_cut)
+        apply_support_cut=args.apply_support_cut,
+        cut_policy=args.cut_policy)
 
 
 if __name__ == '__main__':

@@ -32,9 +32,10 @@ SKIP_CONNECTED_CLEANUP=1
 RESOLUTION="${UDF_RESOLUTION_OVERRIDE:-$RESOLUTION}"
 SDF_RUN="${UDF_SDF_RUN_OVERRIDE:-$SDF_RUN}"
 OUT="${UDF_OUT_OVERRIDE:-$OUT}"
-# Use CUT_MODE=multiband_support to keep exactly the SDF faces supported by
-# the UDF-only mesh + neighborhood growth (as validated at r256).
+# Multiband uses UDF evidence to remove planar, unsupported cap candidates.
+# Historical keep-only-supported behavior is available with all_unsupported.
 CUT_MODE="${CUT_MODE:-multiband_support}"  # direct | multiband_support
+MULTIBAND_CUT_POLICY="${MULTIBAND_CUT_POLICY:-cap_candidates}"
 # UDF-only run name is inferred from this CASE + chosen RESOLUTION.
 # For trex1 puffer r256 -> trex1_puffer_udf_only_r256.
 UDF_ONLY_RUN="${UDF_ONLY_RUN:-${CASE#*_adapt_}_udf_only_r${RESOLUTION}}"
@@ -50,6 +51,9 @@ REUSE_CONSISTENCY="${REUSE_CONSISTENCY:-}"
 [[ "$AUTO_UDF_ONLY" == 0 || "$AUTO_UDF_ONLY" == 1 ]] || { echo 'AUTO_UDF_ONLY must be 0 or 1' >&2; exit 2; }
 [[ "$CUT_MODE" == direct || "$CUT_MODE" == multiband_support ]] || {
   echo 'CUT_MODE must be direct or multiband_support' >&2; exit 2;
+}
+[[ "$MULTIBAND_CUT_POLICY" == cap_candidates || "$MULTIBAND_CUT_POLICY" == all_unsupported ]] || {
+  echo 'MULTIBAND_CUT_POLICY must be cap_candidates or all_unsupported' >&2; exit 2;
 }
 [[ "$ALLOW_UNCALIBRATED_NONBODY" == 0 || "$ALLOW_UNCALIBRATED_NONBODY" == 1 ]] || {
   echo 'ALLOW_UNCALIBRATED_NONBODY must be 0 or 1' >&2; exit 2;
@@ -171,7 +175,8 @@ if [[ "$CUT_MODE" == "multiband_support" ]]; then
   assets_cmd=("$PYTHON" tools/udf_only_assets.py
     --root "$UDF_ONLY_ROOT" --common-yaml "$ADAPTATIONS_YAML"
     --combined-yaml "$UDF_COMBINED_YAML" --config "$UDF_NETWORK_CONFIG"
-    --checkpoint "$CHECKPOINT" --resolution "$RESOLUTION" --shape "$SHAPE")
+    --checkpoint "$CHECKPOINT" --resolution "$RESOLUTION" --shape "$SHAPE"
+    --require-provenance)
   [[ -f tools/udf_only_assets.py ]] || { echo 'Missing tools/udf_only_assets.py' >&2; exit 2; }
   if [[ "$DRY_RUN" == 1 ]]; then
     printf '[UDF-only] If missing, run:'; printf ' %q' "${udf_only_cmd[@]}"; printf '\n'
@@ -207,7 +212,8 @@ PY_CLEAN
     "${udf_only_cmd[@]}"
     "${assets_cmd[@]:0:2}" stamp "${assets_cmd[@]:2}"
   fi
-  cmd+=(--cut-mode multiband_support --udf-only-root "$UDF_ONLY_ROOT"
+  cmd+=(--cut-mode multiband_support --multiband-cut-policy "$MULTIBAND_CUT_POLICY"
+        --udf-only-root "$UDF_ONLY_ROOT"
         --common-yaml "$ADAPTATIONS_YAML" --skip-connected-cleanup)
   [[ -z "$REUSE_CONSISTENCY" ]] || cmd+=(--reuse-consistency "$REUSE_CONSISTENCY")
 fi

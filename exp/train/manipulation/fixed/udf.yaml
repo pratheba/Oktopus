@@ -11,6 +11,10 @@ defaults:
   udf_cut_seed_world: 0.02
   udf_cut_write_debug_outputs: false
   udf_model_batch_size: 32768
+  # Match fixed/sdf.yaml; applies to UDF-only and direct UDF cut queries.
+  udf_sdf_localize_after_gate: true
+  # UDF-only surfaces must receive the SDF blend-group query seam correction.
+  udf_apply_seam_warp: true
 case_overrides:
   oct22_adapt_oktopus_puffer_full:
     udf_fused_exterior_0092:

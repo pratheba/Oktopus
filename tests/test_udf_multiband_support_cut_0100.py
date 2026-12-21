@@ -37,7 +37,8 @@ def test_multiband_support_removes_caps_and_preserves_sdf_wall(tmp_path):
     out = tmp_path / 'out'
     report = consensus.run(sdf=sdf, udf_root=udf_root,
                            owner_npz=own, common_yaml=common, out=out,
-                           apply_support_cut=True)
+                           apply_support_cut=True,
+                           cut_policy='all_unsupported')
     with np.load(out / 'consensus.npz') as data:
         supported = data['supported']
         assert supported[surface_faces].mean() > 0.95
@@ -64,6 +65,10 @@ def test_0100_runner_can_reuse_consistency_without_model(tmp_path):
     source_tools = Path(__file__).resolve().parents[1] / 'tools'
     for name in ('udf_run_direct.py', 'udf_debug_band_consensus_preview.py'):
         shutil.copyfile(source_tools / name, root / 'tools' / name)
+    (root / 'src/app').mkdir(parents=True)
+    shutil.copyfile(Path(__file__).resolve().parents[1] /
+                    'src/app/root_leaf_combination.py',
+                    root / 'src/app/root_leaf_combination.py')
     yaml_dir = root / 'exp/train/manipulation'
     yaml_dir.mkdir(parents=True)
     (yaml_dir / 'generated.yaml').write_text('adaptations: []\n')
@@ -100,6 +105,7 @@ def test_0100_runner_can_reuse_consistency_without_model(tmp_path):
            '--model-size', '4M', '--yaml', 'generated.yaml',
            '--parts', 'body', '--skip-connected-cleanup',
            '--cut-mode', 'multiband_support',
+           '--multiband-cut-policy', 'all_unsupported',
            '--udf-only-root', str(udf_root), '--common-yaml', str(common),
            '--reuse-consistency', str(direct / 'consistency.npz')]
     result = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
@@ -111,3 +117,70 @@ def test_0100_runner_can_reuse_consistency_without_model(tmp_path):
     assert report['multiband_support_removed_faces'] > 0
     assert (out / 'fused_multiband_support_kept.ply').exists()
     assert not (root / 'inference/4M/support_only/shape/udf_connected_final_0106').exists()
+
+
+def test_conservative_cut_keeps_uncertain_unsupported_faces(tmp_path):
+    """Incomplete UDF evidence is not proof that the SDF surface is a cap."""
+    sdf_mesh = trimesh.creation.cylinder(radius=0.5, height=2.0, sections=64)
+    side = np.abs(sdf_mesh.face_normals[:, 2]) < 0.5
+    sdf = tmp_path / 'sdf.ply'
+    sdf_mesh.export(sdf)
+    udf_root = tmp_path / 'udf'
+    (udf_root / 'udf_debug').mkdir(parents=True)
+    consensus.subsets(sdf_mesh, side, udf_root / '0_direct_body.ply')
+    pts = np.asarray(trimesh.load(udf_root / '0_direct_body.ply',
+                                  process=False).vertices)
+    for band in (0.01, 0.02, 0.03, 0.05):
+        trimesh.PointCloud(pts).export(
+            udf_root / 'udf_debug' / f'0_body_near_{band:.3f}.ply')
+    own = tmp_path / 'ownership.npz'
+    np.savez(own, part_index=np.zeros(len(sdf_mesh.faces), dtype=int))
+    common = tmp_path / 'common.yaml'
+    common.write_text(yaml.safe_dump({
+        'adaptations': [{'name': 'body'}],
+        'root_leaves': {'parts': {'body': {'adaptation_indices': [0]}}}}))
+    out = tmp_path / 'conservative'
+    # The cap faces are unsupported, but each cap has fewer than 80 faces;
+    # deliberately classify them as uncertain rather than accepted candidates.
+    report = consensus.run(sdf=sdf, udf_root=udf_root,
+                           owner_npz=own, common_yaml=common, out=out,
+                           apply_support_cut=True)
+    assert report['cut_policy'] == 'cap_candidates'
+    assert report['multiband_support_kept_faces'] == len(sdf_mesh.faces)
+    assert report['multiband_support_removed_faces'] == 0
+    with np.load(out / 'consensus.npz') as data:
+        assert data['supported'][side].mean() > 0.95
+        assert np.any(~data['supported'])
+        assert np.all(data['cut_kept'])
+
+
+def test_conservative_cut_removes_only_validated_caps(tmp_path):
+    """A sufficiently large planar cap is removed with conservative policy."""
+    sdf_mesh = trimesh.creation.cylinder(radius=0.5, height=2.0, sections=128)
+    side = np.abs(sdf_mesh.face_normals[:, 2]) < 0.5
+    sdf = tmp_path / 'sdf.ply'
+    sdf_mesh.export(sdf)
+    udf_root = tmp_path / 'udf'
+    (udf_root / 'udf_debug').mkdir(parents=True)
+    consensus.subsets(sdf_mesh, side, udf_root / '0_direct_body.ply')
+    pts = np.asarray(trimesh.load(udf_root / '0_direct_body.ply',
+                                  process=False).vertices)
+    for band in (0.01, 0.02, 0.03, 0.05):
+        trimesh.PointCloud(pts).export(
+            udf_root / 'udf_debug' / f'0_body_near_{band:.3f}.ply')
+    own = tmp_path / 'ownership.npz'
+    np.savez(own, part_index=np.zeros(len(sdf_mesh.faces), dtype=int))
+    common = tmp_path / 'common.yaml'
+    common.write_text(yaml.safe_dump({
+        'adaptations': [{'name': 'body'}],
+        'root_leaves': {'parts': {'body': {'adaptation_indices': [0]}}}}))
+    out = tmp_path / 'conservative'
+    report = consensus.run(sdf=sdf, udf_root=udf_root,
+                           owner_npz=own, common_yaml=common, out=out,
+                           min_faces=15, min_area_fraction=.001,
+                           max_plane_rms=.015, apply_support_cut=True)
+    with np.load(out / 'consensus.npz') as data:
+        np.testing.assert_array_equal(data['cut_kept'], ~data['candidate'])
+        assert data['candidate'][~side].mean() > .90
+        assert data['candidate'][side].mean() < .01
+    assert report['multiband_support_removed_faces'] > 0

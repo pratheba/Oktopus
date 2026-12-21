@@ -87,6 +87,9 @@ def main():
                     help='Save direct classifications only; do not run connected unknown cleanup')
     ap.add_argument('--cut-mode', choices=('direct', 'multiband_support'),
                     default='direct', help='Optional SDF-face support-mask cutter')
+    ap.add_argument('--multiband-cut-policy', choices=('cap_candidates', 'all_unsupported'),
+                    default='cap_candidates',
+                    help='Conservative caps-only removal or old strict unsupported-face removal')
     ap.add_argument('--udf-only-root', type=Path, default=None,
                     help='UDF-only extraction folder with *_direct_*.ply and udf_debug/')
     ap.add_argument('--common-yaml', type=Path, default=None,
@@ -207,6 +210,7 @@ def main():
             normal_dot=args.normal_dot_support,
             fill_hops=args.fill_hops,
             apply_support_cut=True,
+            cut_policy=args.multiband_cut_policy,
         )
         print('[udf 0100 multiband_support] SDF kept:',
               result_dir / 'fused_multiband_support_kept.ply')
