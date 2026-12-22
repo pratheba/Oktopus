@@ -1,0 +1,23 @@
+# Specify the executable file
+executable = test_boots.sh
+
+# Specify standard output and error files
+LOG_PATH = logs
+log = $(LOG_PATH)/test_boots.log
+output = $(LOG_PATH)/test_boots.out
+error = $(LOG_PATH)/test_boots.err
+
+# Requirements
+request_memory = 100G
+request_cpus = 1
+request_gpus = 1
+request_disk = 100G
+require_gpus = Capability >= 7.0
+requirements = (TARGET.CUDACapability > 7.0 && TARGET.CUDAGlobalMemoryMb >= 4096)
++BypassLXCfs="true"
+
+# Specify the number of jobs to run
+#queue fname from /ps/archive/img2garment/pratheba/$(garment_type)_name.txt
+#queue fname from /ps/archive/img2garment/pratheba/test.txt
+queue 1
+

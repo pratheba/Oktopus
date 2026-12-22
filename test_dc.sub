@@ -1,0 +1,24 @@
+# Specify the executable file
+executable = test_dc_devil_puffer.sh
+
+# Specify standard output and error files
+LOG_PATH = logs
+log = $(LOG_PATH)/test_dc_devil_puffer_2048.log
+output = $(LOG_PATH)/test_dc_devil_puffer_2048.out
+error = $(LOG_PATH)/test_dc_devil_puffer_2048.err
+
+# Requirements
+request_memory = 200G
+request_cpus = 1
+request_gpus = 1
+request_disk = 100G
+require_gpus = Capability >= 7.0
+requirements = (TARGET.CUDACapability > 7.0 && TARGET.CUDAGlobalMemoryMb >= 16384)
++BypassLXCfs="true"
+environment = "MAX_CROP_GIB=128"
+
+# Specify the number of jobs to run
+#queue fname from /ps/archive/img2garment/pratheba/$(garment_type)_name.txt
+#queue fname from /ps/archive/img2garment/pratheba/test.txt
+queue 1
+

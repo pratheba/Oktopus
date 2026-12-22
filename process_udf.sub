@@ -1,0 +1,24 @@
+# Specify the executable file
+executable = process_udf.sh
+
+# Specify standard output and error files
+LOG_PATH = logs
+log = $(LOG_PATH)/3M_udf_trex2_13_v2.log
+output = $(LOG_PATH)/3M_udf_trex2_13_v2.out
+error = $(LOG_PATH)/3M_udf_trex2_13_v2.err
+
+# Requirements
+request_memory = 100G
+request_cpus = 1
+request_gpus = 1
+request_disk = 200G
+require_gpus = Capability >= 8.0
+requirements = (TARGET.CUDACapability > 8.0 && TARGET.CUDAGlobalMemoryMb >= 16384)
++BypassLXCfs="true"
+
+# Specify the number of jobs to run
+#queue fname from /ps/archive/img2garment/pratheba/$(garment_type)_name.txt
+#queue fname from /ps/archive/img2garment/pratheba/platform_boots11.txt
+queue 1
+
+

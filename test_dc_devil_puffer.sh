@@ -1,27 +1,27 @@
-# 0091: Edit SETTINGS below; run: bash test_dc_oct22_editable.sh
-# Calls test_dc.py DIRECTLY. Nothing to pass on the command line.
-#!/bin/bash
+#!/usr/bin/env bash
+# Oktopus SDF inference from:
+#   (1) ADAPTATIONS_YAML   <- YOU EDIT THIS FILE (any filename)
+#   (2) SDF_FIXED_YAML    <- fixed settings (file selected explicitly)
+#   (3) SDF_COMBINED_YAML <- output path (selected explicitly)
+# Separately, SDF_NETWORK_CONFIG points to the TRAINED SDF MODEL config (-c).
+# Run from your repository root: bash test_dc_split.sh
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
 export PATH="$PATH:/usr/bin"
 
-module load cuda/12.4
-module load gcc/9
-source /home/pselvaraju/miniforge3/etc/profile.d/conda.sh
-conda activate oktopus
-set -euo pipefail
-cd "$(dirname "$0")"
+# ======================== EDIT THESE SETTINGS =========================
+CASE="dec02_adapt_devil_puffer"
+ADAPTATIONS_YAML="exp/train/manipulation/common/${CASE}.yaml"
+SDF_FIXED_YAML="exp/train/manipulation/fixed/sdf.yaml"
+SDF_COMBINED_YAML="exp/train/manipulation/sdf/${CASE}_sdf_optimization.yaml"
+SDF_SETTINGS_KEY="$CASE"   # key inside fixed/sdf.yaml; independent of filenames
+SDF_NETWORK_CONFIG="config/config_grid_b13d3_devil_puffer.yaml"  # trained model (-c)
 
-# ====================== EDIT THESE SETTINGS ===========================
-CASE="devil_puffer"                # puffer | cone | boots_t7 | armadillo_boots | trex_dress | custom
-RESOLUTION=256             # 128 first; then 512
-OUT="adapt_devil_puffer_sdf_r256" # unique inference run name
+RESOLUTION=256
+OUT="adapt_devil_puffer_sdf_r${RESOLUTION}"          # unique SDF output run name
 CHECKPOINT="final"
-DRY_RUN=0                  # 1 = print only, no inference
-EXPECT_FUSED=0             # 1 requires true SDF Boolean exterior, not just GLB assembly
-
-# For CASE=custom, configure these three values:
-CUSTOM_YAML="oct22_example_oktopus_cone_fused_sdf.yaml"
-CUSTOM_MODEL="config/config_grid_b13d3_oktopus_cone.yaml"
-CUSTOM_SHAPE="devil_23_v1"
+DRY_RUN=0                               # 1 = print command; 0 = run
+EXPECT_FUSED=1                           # 1 = require fused exterior for direct UDF
 
 DCSDD_REPO="third_party/dcsdd"
 SCRATCH_DIR="logs"
@@ -29,66 +29,76 @@ OUTER_ITERS=5
 INNER_ITERS=3
 # ======================================================================
 
-case "$CASE" in
-  trex1_dress2_v2)
-    YAML="nov24_adapt_trex1_dress2_v2_sdf_optimization.yaml"
-    MODEL="config/config_grid_b13d3_trex1_dress2_v2.yaml"
-    SHAPE="trex_9_v1" ;;
-  devil_puffer)
-    YAML="dec02_adapt_devil_puffer_sdf_optimization.yaml"
-    MODEL="config/config_grid_b13d3_devil_puffer.yaml"
-    SHAPE="devil_23_v1" ;;
-  custom)
-    YAML="$CUSTOM_YAML"; MODEL="$CUSTOM_MODEL"; SHAPE="$CUSTOM_SHAPE" ;;
-  *) echo "Unknown CASE: $CASE" >&2; exit 2 ;;
-esac
+# No case matching or filename-derived configuration selection.
+[[ "$DRY_RUN" == 0 || "$DRY_RUN" == 1 ]] || { echo 'DRY_RUN must be 0 or 1' >&2; exit 2; }
+[[ "$EXPECT_FUSED" == 0 || "$EXPECT_FUSED" == 1 ]] || { echo 'EXPECT_FUSED must be 0 or 1' >&2; exit 2; }
+[[ -n "$OUT" && "$OUT" != */* && "$OUT" != '.' && "$OUT" != '..' ]] || {
+  echo 'OUT must be a single run name (not a path)' >&2; exit 2;
+}
+[[ "$(dirname "$SDF_COMBINED_YAML")" == "exp/train/manipulation/sdf" ]] || {
+  echo 'SDF_COMBINED_YAML must be under exp/train/manipulation/sdf/ for test_dc.py' >&2; exit 2;
+}
+for path in "$ADAPTATIONS_YAML" "$SDF_FIXED_YAML" "tools/build_split_manipulation.py" "$SDF_NETWORK_CONFIG"; do
+  [[ -f "$path" ]] || { echo "Missing required file: $path" >&2; exit 2; }
+done
 
-YAML_PATH="exp/train/manipulation/sdf/$YAML"
-if [[ -z "$MODEL" ]]; then
-  echo "ERROR: Set the checkpoint-matching MODEL for $CASE at the top of this script." >&2
-  exit 2
+# For actual GPU runs, initialize the same cluster environment as your original script.
+if [[ "$DRY_RUN" == 0 && "${SKIP_CLUSTER_ENV:-0}" != 1 ]]; then
+  if ! type module &>/dev/null && [[ -f /etc/profile.d/modules.sh ]]; then
+    source /etc/profile.d/modules.sh
+  fi
+  if type module &>/dev/null; then
+    module load cuda/12.4
+    module load gcc/9
+  else
+    echo "WARNING: 'module' is unavailable; using current environment." >&2
+  fi
+  if [[ "${CONDA_DEFAULT_ENV:-}" != oktopus ]]; then
+    CONDA_SH="/home/pselvaraju/miniforge3/etc/profile.d/conda.sh"
+    [[ -f "$CONDA_SH" ]] || { echo "Conda initialization not found: $CONDA_SH" >&2; exit 2; }
+    source "$CONDA_SH"
+    conda activate oktopus
+  fi
 fi
-[[ -f "$YAML_PATH" ]] || { echo "YAML not found: $YAML_PATH" >&2; exit 2; }
-if [[ "$DRY_RUN" != "1" ]]; then
-  [[ -f "$MODEL" ]] || { echo "Model config not found: $MODEL" >&2; exit 2; }
-  [[ -d "$DCSDD_REPO" ]] || { echo "DCSDD repo not found: $DCSDD_REPO" >&2; exit 2; }
-fi
+PYTHON="$(command -v python3)" || { echo 'python3 is unavailable' >&2; exit 2; }
 
-# YAML is the only authority for optimizations and fusion. Do not force
-# --dcsdd-bounded-filtering on wrap adapters (the 0091 source guard also
-# checks each adaptation individually, including mixed rigid+wrap).
-mapfile -t SETTINGS < <(python - "$YAML_PATH" "$SHAPE" "$EXPECT_FUSED" <<'PY'
+# Explicit paths are the entire contract. No --case and no --stage.
+info=$("$PYTHON" tools/build_split_manipulation.py \
+  --adaptations "$ADAPTATIONS_YAML" \
+  --fixed "$SDF_FIXED_YAML" \
+  --output "$SDF_COMBINED_YAML" \
+  --settings-key "$SDF_SETTINGS_KEY" --print-info)
+IFS='|' read -r BUILT_SOURCE SHAPE BUILT_FILENAME FP <<< "$info"
+[[ "$BUILT_FILENAME" == "$(basename "$SDF_COMBINED_YAML")" && -n "$SHAPE" && -n "$FP" ]] || {
+  echo 'ERROR: combined YAML generator returned unexpected output' >&2; exit 2
+}
+[[ -f "$SDF_COMBINED_YAML" ]] || { echo "Missing combined SDF YAML: $SDF_COMBINED_YAML" >&2; exit 2; }
+
+# Inspect the stage-specific options from the assembled SDF YAML.
+settings=$("$PYTHON" - "$SDF_COMBINED_YAML" "$EXPECT_FUSED" <<'PY'
 import sys, yaml
-p, shape, require = sys.argv[1:]
-d = yaml.safe_load(open(p, encoding='utf-8'))
-a = d.get('adaptations', [])
-if not a: raise SystemExit('ERROR: missing adaptations')
-for i, x in enumerate(a):
-    if (bool(x.get('wrap_radius')) == bool(x.get('rigid_radius'))):
-        raise SystemExit(f'ERROR: adaptation {i}: select exactly one of wrap_radius and rigid_radius')
-    if x.get('target_key','').split('|')[0] != shape:
-        raise SystemExit(f'ERROR: adaptation {i} target does not match shape {shape}')
-if require == '1' and d.get('sdf_fused_exterior_0087') is not True:
-    raise SystemExit('ERROR: EXPECT_FUSED=1 but YAML has no sdf_fused_exterior_0087: true')
-print('true' if d.get('dcsdd_bounded_filtering',False) else 'false')
-print('true' if d.get('dcsdd_fast_bbox_marking',False) else 'false')
-print('true' if d.get('dcsdd_crop_grid',False) else 'false')
-print('true' if d.get('sdf_localize_after_gate',False) else 'false')
-print('true' if d.get('sdf_fused_exterior_0087',False) else 'false')
-print('rigid=' + str(sum(bool(x.get('rigid_radius')) for x in a))
-      + ',wrap=' + str(sum(bool(x.get('wrap_radius')) for x in a)))
+filename, expect = sys.argv[1:]
+with open(filename, encoding='utf-8') as f:
+    data = yaml.safe_load(f)
+if expect == '1' and data.get('sdf_fused_exterior_0087') is not True:
+    raise SystemExit('ERROR: EXPECT_FUSED=1 requires sdf_fused_exterior_0087: true in fixed SDF settings')
+keys = ('dcsdd_bounded_filtering', 'dcsdd_fast_bbox_marking',
+        'dcsdd_crop_grid', 'sdf_localize_after_gate', 'sdf_fused_exterior_0087')
+print('|'.join('true' if data.get(key, False) else 'false' for key in keys))
 PY
 )
-if [[ ${#SETTINGS[@]} -ne 6 ]]; then
-  echo "ERROR: unable to read YAML configuration" >&2; exit 2
-fi
-BOUND="${SETTINGS[0]}"; FAST="${SETTINGS[1]}"; CROP="${SETTINGS[2]}"
-AFTER="${SETTINGS[3]}"; FUSED="${SETTINGS[4]}"; MODES="${SETTINGS[5]}"
-echo "[SDF] case=$CASE shape=$SHAPE modes=$MODES fused=$FUSED bounded_default=$BOUND"
-echo "[SDF] YAML=$YAML_PATH model=$MODEL output=$OUT resolution=$RESOLUTION"
+IFS='|' read -r BOUND FAST CROP AFTER FUSED <<< "$settings"
 
-cmd=(python test_dc.py -c "$MODEL" -o "$OUT" -s "$SHAPE" -y "$YAML"
-     -r "$RESOLUTION" -ckpt "$CHECKPOINT" -a sdf_dc
+printf '\n[SDF] Editable YAML:       %s\n' "$ADAPTATIONS_YAML"
+printf '[SDF] Fixed SDF YAML:      %s (profile %s)\n' "$SDF_FIXED_YAML" "$SDF_SETTINGS_KEY"
+printf '[SDF] Combined YAML (-y):  %s\n' "$SDF_COMBINED_YAML"
+printf '[SDF] Model config (-c):   %s\n' "$SDF_NETWORK_CONFIG"
+printf '[SDF] Shape: %-19s Output: %s  Resolution: %s\n' "$SHAPE" "$OUT" "$RESOLUTION"
+printf '[SDF] Fingerprint: %s\n' "$FP"
+
+cmd=("$PYTHON" test_dc.py -c "$SDF_NETWORK_CONFIG" -o "$OUT"
+     -s "$SHAPE" -y "${SDF_COMBINED_YAML#exp/train/manipulation/}" -r "$RESOLUTION"
+     -ckpt "$CHECKPOINT" -a sdf_dc
      --dcsdd-repo "$DCSDD_REPO" --dcsdd-methods ours
      --dcsdd-outer-iters "$OUTER_ITERS" --dcsdd-inner-iters "$INNER_ITERS"
      --dcsdd-mu 0.5 --dcsdd-dc-weight 0.4 --dcsdd-verbose
@@ -98,16 +108,26 @@ cmd=(python test_dc.py -c "$MODEL" -o "$OUT" -s "$SHAPE" -y "$YAML"
 [[ "$FAST" == true ]] && cmd+=(--dcsdd-fast-bbox-marking)
 [[ "$CROP" == true ]] && cmd+=(--dcsdd-crop-grid)
 [[ "$AFTER" == true ]] && cmd+=(--sdf-localize-after-gate)
-printf ' %q' "${cmd[@]}"; printf '\n'
-if [[ "$DRY_RUN" == 1 ]]; then exit 0; fi
+
+printf '[SDF] Command:'; printf ' %q' "${cmd[@]}"; printf '\n'
+if [[ "$DRY_RUN" == 1 ]]; then
+  echo '[SDF] DRY_RUN=1; model inference was not started.'
+  exit 0
+fi
+[[ -d "$DCSDD_REPO" ]] || { echo "DCSDD repo missing: $DCSDD_REPO" >&2; exit 2; }
+mkdir -p "$SCRATCH_DIR"
 "${cmd[@]}"
+
 if [[ "$FUSED" == true ]]; then
   base="inference/4M/$OUT/$SHAPE"
   [[ -s "$base/riggable_fused_sdf_exterior.ply" ]] || {
-    echo "ERROR: Fused SDF mesh missing: $base/riggable_fused_sdf_exterior.ply" >&2; exit 3;
+    echo "Fused SDF mesh missing: $base/riggable_fused_sdf_exterior.ply" >&2; exit 3;
   }
-  [[ -s "$base/riggable_fused_sdf_exterior_report.json" ]] || {
-    echo "ERROR: Fused SDF report missing: $base/riggable_fused_sdf_exterior_report.json" >&2; exit 3;
+  [[ -s "$base/root_leaves_ownership.json" ]] || {
+    echo "Ownership manifest missing: $base/root_leaves_ownership.json" >&2; exit 3;
   }
-  echo "[SDF SUCCESS] true Boolean exterior: $base/riggable_fused_sdf_exterior.ply"
+  [[ -d "$base/riggable_parts" ]] || {
+    echo "Riggable parts missing: $base/riggable_parts" >&2; exit 3;
+  }
+  echo "[SDF SUCCESS] Fused output: $base"
 fi
