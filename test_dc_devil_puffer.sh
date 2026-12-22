@@ -18,7 +18,7 @@ EXTRACTOR="${EXTRACTOR:-mc}"
 case "$EXTRACTOR" in
   mc)
     RESOLUTION="${RESOLUTION:-128}"
-    EXPECT_FUSED=0
+    EXPECT_FUSED=1
     SDF_COMBINED_YAML="exp/train/manipulation/sdf/${CASE}_mc_sdf_optimization.yaml"
     OUT="adapt_devil_puffer_mc_r${RESOLUTION}"
     ;;

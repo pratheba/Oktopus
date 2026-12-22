@@ -14,14 +14,21 @@ TRANSFORMATION_YAML="exp/train/manipulation/dec11_transform_wings2_stretch_sdf_o
 # "auto" works only if that list contains one unique shape.
 SHAPE_NAME="${SHAPE_NAME:-auto}"
 
-RESOLUTION="${RESOLUTION:-256}"
+# MC preview shares the SAME shape-transform YAML; never merge it with common/fixed.
+EXTRACTOR="${EXTRACTOR:-mc}"
+case "$EXTRACTOR" in
+  mc) DEFAULT_RESOLUTION=128; OUTPUT_SUFFIX=_mc ;;
+  ours) DEFAULT_RESOLUTION=256; OUTPUT_SUFFIX= ;;
+  *) echo "EXTRACTOR must be mc or ours" >&2; exit 2 ;;
+esac
+RESOLUTION="${RESOLUTION:-$DEFAULT_RESOLUTION}"
 GRID_SIZE="${GRID_SIZE:-3.0}"                 # extraction cube HALF extent: [-GRID_SIZE, GRID_SIZE]^3
-OUT="${OUT:-transform_wings2_stretch_r${RESOLUTION}}"
+OUT="${OUT:-transform_wings2_stretch${OUTPUT_SUFFIX}_r${RESOLUTION}}"
 CHECKPOINT="${CHECKPOINT:-final}"
 DRY_RUN="${DRY_RUN:-0}"                        # 1: show command without GPU inference
-# This launcher always uses DCSDD, never native Marching Cubes.
+# MC uses native dense extraction; DCSDD uses cropped streaming.
 AGENT=sdf_dc
-SURFACE_EXTRACTION=ours
+SURFACE_EXTRACTION="$EXTRACTOR"
 DCSDD_REPO="${DCSDD_REPO:-third_party/dcsdd}"
 SCRATCH_DIR="${SCRATCH_DIR:-logs}"
 FILTER_BATCH_SIZE="${FILTER_BATCH_SIZE:-262144}"
@@ -44,12 +51,12 @@ for path in "$SDF_NETWORK_CONFIG" "$TRANSFORMATION_YAML" test_dc.py; do
 done
 
 # Require the rebased streaming implementation rather than falling back to a dense grid.
-if [[ ! -f src/app/shape_transform_stream.py ]] || ! grep -q -- '--shape-transform-stream' test_dc.py; then
+if [[ "$EXTRACTOR" == ours ]] && { [[ ! -f src/app/shape_transform_stream.py ]] || ! grep -q -- '--shape-transform-stream' test_dc.py; }; then
   echo 'Missing streaming transform implementation. Apply oktopus_shape_transform_stream_rebased.patch first.' >&2
   exit 2
 fi
 if [[ "$DRY_RUN" == 0 ]]; then
-  [[ -d "$DCSDD_REPO" ]] || { echo "Missing DCSDD repository: $DCSDD_REPO" >&2; exit 2; }
+  [[ "$EXTRACTOR" != ours || -d "$DCSDD_REPO" ]] || { echo "Missing DCSDD repository: $DCSDD_REPO" >&2; exit 2; }
   mkdir -p "$SCRATCH_DIR"
 fi
 
@@ -143,13 +150,23 @@ cmd=("$PYTHON" -u test_dc.py
   --dcsdd-filter-batch-size "$FILTER_BATCH_SIZE"
   --sdf-grid-memmap-dir "$SCRATCH_DIR"
   --shape-transform-max-crop-gib "$MAX_CROP_GIB"
+
 )
+# MC is dense/native at low resolution. Do not send it through DCSDD streaming.
+if [[ "$EXTRACTOR" == mc ]]; then
+  cmd=("$PYTHON" -u test_dc.py
+    -a sdf_dc -c "$SDF_NETWORK_CONFIG" -o "$OUT"
+    -s "$SHAPE_NAME" -y "$TRANSFORM_RELATIVE"
+    -r "$RESOLUTION" -ckpt "$CHECKPOINT"
+    --operation shape_transform --surface-extraction mc
+    --shape-transform-dense --grid-size "$GRID_SIZE")
+fi
 
 printf '[STRETCH] Shape:       %s\n' "$SHAPE_NAME"
 printf '[STRETCH] Model config:%s\n' " $SDF_NETWORK_CONFIG"
 printf '[STRETCH] YAML:        %s\n' "$TRANSFORMATION_YAML"
 printf '[STRETCH] Resolution:  %s  Grid size: %s\n' "$RESOLUTION" "$GRID_SIZE"
-printf '[STRETCH] Backend:     DCSDD (ours), bounded streaming + cropped field\n'
+printf '[STRETCH] Backend:     %s\n' "$EXTRACTOR"
 printf '[STRETCH] Command:'; printf ' %q' "${cmd[@]}"; printf '\n'
 
 if [[ "$DRY_RUN" == 1 ]]; then
@@ -159,6 +176,11 @@ fi
 "${cmd[@]}"
 
 result="inference/4M/$OUT/$SHAPE_NAME/adapt_${SHAPE_NAME}.ply"
+if [[ "$EXTRACTOR" == mc ]]; then
+  [[ -s "$result" ]] || { echo "[STRETCH ERROR] MC mesh missing: $result" >&2; exit 3; }
+  printf '[STRETCH SUCCESS] MC mesh: %s\n' "$result"
+  exit 0
+fi
 ours_result="inference/4M/$OUT/$SHAPE_NAME/shape_transform/shape_transform_ours_${CHECKPOINT}_mesh${RESOLUTION}.ply"
 if [[ ! -s "$result" || ! -s "$ours_result" ]]; then
   echo "[STRETCH ERROR] Expected DCSDD mesh outputs not found:" >&2

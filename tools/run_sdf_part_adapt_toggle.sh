@@ -47,6 +47,11 @@ if [[ "$DRY_RUN" == 0 && "${SKIP_CLUSTER_ENV:-0}" != 1 ]]; then
 fi
 PYTHON="$(command -v python3)" || { echo 'python3 unavailable' >&2; exit 2; }
 
+# Both extractors must produce BOTH: an unstitched root/leaf assembly and
+# a true scalar SDF min-union. EXPECT_FUSED in older per-case launchers was
+# set to 0 for MC; normalize here so those launchers remain safe to use.
+EXPECT_FUSED=1
+
 # Generate separate ephemeral fixed settings for MC. The canonical fixed/sdf.yaml
 # and the common adaptation YAML are NEVER modified. The MC combined YAML is
 # generated beside, not over, the DCSDD combined YAML.
@@ -74,7 +79,7 @@ profile.update({
     'dcsdd_bounded_filtering': False,
     'dcsdd_fast_bbox_marking': False,
     'dcsdd_compact_staging': False,
-    'sdf_fused_exterior_0087': False,
+    'sdf_fused_exterior_0087': True,
     'sdf_puffer_sparse_groups': False,
     'sdf_puffer_minimal_staging': False,
     'sdf_puffer_direct_predictions_0053': False,
@@ -110,17 +115,18 @@ actual_extractor = combined.get('surface_extraction')
 if actual_extractor not in (None, extractor):
     raise SystemExit(f'ERROR: YAML extractor {actual_extractor!r} != {extractor!r}')
 if expect_fused == '1' and combined.get('sdf_fused_exterior_0087') is not True:
-    raise SystemExit('ERROR: expected 0087 fused SDF output but fixed profile disables it')
+    raise SystemExit('ERROR: expected fused SDF output but fixed profile disables it')
 if extractor == 'mc':
-    for key in ('sdf_fused_exterior_0087', 'sdf_puffer_sparse_groups', 'sdf_stream_combined_wrap'):
+    for key in ('sdf_puffer_sparse_groups', 'sdf_stream_combined_wrap'):
         if combined.get(key):
             raise SystemExit(f'ERROR: DCSDD-only feature {key} still enabled for MC')
 flags = ('dcsdd_bounded_filtering','dcsdd_fast_bbox_marking',
-         'dcsdd_crop_grid','sdf_localize_after_gate','sdf_fused_exterior_0087')
+         'dcsdd_crop_grid','sdf_localize_after_gate','sdf_fused_exterior_0087',
+         'root_leaves')
 print('|'.join(str(bool(combined.get(k,False))).lower() for k in flags))
 PY
 )
-IFS='|' read -r BOUND FAST CROP AFTER FUSED <<< "$settings"
+IFS='|' read -r BOUND FAST CROP AFTER FUSED HAS_ROOT_LEAVES <<< "$settings"
 
 printf '\n[SDF] Case: %s    shape: %s\n' "$CASE" "$SHAPE"
 printf '[SDF] Extractor: %s   resolution: %s\n' "$EXTRACTOR" "$RESOLUTION"
@@ -135,12 +141,13 @@ cmd=("$PYTHON" test_dc.py \
   -c "$SDF_NETWORK_CONFIG" -o "$OUT" -s "$SHAPE" \
   -y "${SDF_COMBINED_YAML#exp/train/manipulation/}" \
   -r "$RESOLUTION" -ckpt "$CHECKPOINT" \
-  -a sdf_dc --operation part_adapt --surface-extraction "$EXTRACTOR")
+  -a sdf_dc --operation part_adapt --surface-extraction "$EXTRACTOR" \
+  --sdf-grid-memmap-dir "$SCRATCH_DIR")
 if [[ "$EXTRACTOR" == ours ]]; then
   cmd+=(--dcsdd-repo "$DCSDD_REPO" --dcsdd-methods ours
     --dcsdd-outer-iters "$OUTER_ITERS" --dcsdd-inner-iters "$INNER_ITERS"
     --dcsdd-mu 0.5 --dcsdd-dc-weight 0.4 --dcsdd-verbose
-    --dcsdd-filter-batch-size 262144 --sdf-grid-memmap-dir "$SCRATCH_DIR")
+    --dcsdd-filter-batch-size 262144)
   [[ "$BOUND" == true ]] && cmd+=(--dcsdd-bounded-filtering)
   [[ "$FAST" == true ]] && cmd+=(--dcsdd-fast-bbox-marking)
   [[ "$CROP" == true ]] && cmd+=(--dcsdd-crop-grid)
@@ -158,13 +165,25 @@ fi
 mkdir -p "$SCRATCH_DIR"
 "${cmd[@]}"
 
-if [[ "$EXTRACTOR" == ours && "$FUSED" == true ]]; then
+if [[ "$FUSED" == true ]]; then
   base="inference/4M/$OUT/$SHAPE"
   [[ -s "$base/riggable_fused_sdf_exterior.ply" ]] || {
     echo "Expected fused mesh missing: $base/riggable_fused_sdf_exterior.ply" >&2; exit 3;
   }
-  [[ -s "$base/root_leaves_ownership.json" ]] || {
-    echo "Expected ownership manifest missing: $base/root_leaves_ownership.json" >&2; exit 3;
-  }
+  if [[ "$HAS_ROOT_LEAVES" == true ]]; then
+    [[ -s "$base/root_leaves_ownership.json" ]] || {
+      echo "Expected ownership manifest missing: $base/root_leaves_ownership.json" >&2; exit 3;
+    }
+    shopt -s nullglob
+    unstitched=("$base"/*_UNSTITCHED_parts.ply)
+    assembled=("$base"/*_riggable.glb)
+    shopt -u nullglob
+    [[ ${#unstitched[@]} -gt 0 && -s "${unstitched[0]}" ]] || {
+      echo "Expected unstitched assembly PLY missing in $base" >&2; exit 3;
+    }
+    [[ ${#assembled[@]} -gt 0 && -s "${assembled[0]}" ]] || {
+      echo "Expected assembled GLB missing in $base" >&2; exit 3;
+    }
+  fi
 fi
 printf '[SDF SUCCESS] %s: %s\n' "$EXTRACTOR" "$OUT"
