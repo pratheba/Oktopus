@@ -4,7 +4,7 @@
 #   (2) UDF_FIXED_YAML    <- fixed UDF settings, explicitly selected
 #   (3) UDF_COMBINED_YAML <- output YAML, explicitly selected
 # Separately, UDF_NETWORK_CONFIG points to the TRAINED UDF MODEL config.
-# Run from your repository root: bash test_udf_split.sh
+# Run from your repository root: bash test_udf_devil_puffer.sh
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 export PATH="$PATH:/usr/bin"
@@ -18,24 +18,26 @@ UDF_SETTINGS_KEY=""   # empty = defaults only; optionally choose a named case_ov
 UDF_NETWORK_CONFIG="config/config_udf_grid_b13d3_devil_puffer.yaml" # trained UDF model
 
 
-RESOLUTION=256
+RESOLUTION="${UDF_RESOLUTION_OVERRIDE:-256}"
 SDF_RUN="adapt_devil_puffer_sdf_r${RESOLUTION}"   # the EXACT completed SDF output run
-OUT="adapt_devil_puffer_sdf_r${RESOLUTION}_udf_mutliband" # preserve the current output run name
+OUT="adapt_devil_puffer_sdf_r${RESOLUTION}_udf_mutliband" # preserve the existing fused run name
 CHECKPOINT="final"
-DRY_RUN=0                             # 1 = print command; 0 = run
+DRY_RUN="${DRY_RUN:-0}"                # 1 = print command; 0 = run
 MODEL_SIZE="4M"
 PARTS="all"
 ALLOW_UNCALIBRATED_NONBODY=1          # required when PARTS=all with 0100 runner
 SKIP_CONNECTED_CLEANUP=1
-# Optional overrides, so the existing r256 run can be reused without editing
-# the SDF/UDF settings above. Ordinary direct mode is unchanged.
-RESOLUTION="${UDF_RESOLUTION_OVERRIDE:-$RESOLUTION}"
+# Override the completed SDF run (e.g. MC preview), or choose a fresh UDF run.
 SDF_RUN="${UDF_SDF_RUN_OVERRIDE:-$SDF_RUN}"
 OUT="${UDF_OUT_OVERRIDE:-$OUT}"
-# Multiband uses UDF evidence to remove planar, unsupported cap candidates.
-# Historical keep-only-supported behavior is available with all_unsupported.
-CUT_MODE="${CUT_MODE:-multiband_support}"  # direct | multiband_support
-MULTIBAND_CUT_POLICY="${MULTIBAND_CUT_POLICY:-cap_candidates}"
+# Official outputs: both = existing fused UDF cut AND independent root/leaf cut.
+# Either output can also be requested alone; direct is the original 0100 cutter.
+CUT_MODE="${CUT_MODE:-both}" # direct | multiband_support | root_leaf_multiband | both
+# Fused UDF: preserve the original surface-support rule (not cap-shape classifier).
+MULTIBAND_CUT_POLICY="${MULTIBAND_CUT_POLICY:-all_unsupported}"
+# Root/leaf output is always a DIFFERENT run from the fused UDF output.
+# The standalone 0017 tool refuses to overwrite an existing output.
+ROOTLEAF_RUN="${UDF_ROOTLEAF_RUN_OVERRIDE:-${OUT}_rootleaf}"
 # UDF-only run name is inferred from this CASE + chosen RESOLUTION.
 # For devil puffer r256 -> devil_puffer_udf_only_r256.
 UDF_ONLY_RUN="${UDF_ONLY_RUN:-${CASE#*_adapt_}_udf_only_r${RESOLUTION}}"
@@ -49,24 +51,34 @@ REUSE_CONSISTENCY="${REUSE_CONSISTENCY:-}"
 [[ "$DRY_RUN" == 0 || "$DRY_RUN" == 1 ]] || { echo 'DRY_RUN must be 0 or 1' >&2; exit 2; }
 [[ "$OVERWRITE_UDF" == 0 || "$OVERWRITE_UDF" == 1 ]] || { echo 'OVERWRITE_UDF must be 0 or 1' >&2; exit 2; }
 [[ "$AUTO_UDF_ONLY" == 0 || "$AUTO_UDF_ONLY" == 1 ]] || { echo 'AUTO_UDF_ONLY must be 0 or 1' >&2; exit 2; }
-[[ "$CUT_MODE" == direct || "$CUT_MODE" == multiband_support ]] || {
-  echo 'CUT_MODE must be direct or multiband_support' >&2; exit 2;
+[[ "$CUT_MODE" == direct || "$CUT_MODE" == multiband_support || \
+   "$CUT_MODE" == root_leaf_multiband || "$CUT_MODE" == both ]] || {
+  echo 'CUT_MODE must be direct, multiband_support, root_leaf_multiband, or both' >&2; exit 2;
 }
+RUN_FUSED=0
+RUN_ROOTLEAF=0
+case "$CUT_MODE" in
+  direct|multiband_support) RUN_FUSED=1 ;;
+  root_leaf_multiband) RUN_ROOTLEAF=1 ;;
+  both) RUN_FUSED=1; RUN_ROOTLEAF=1 ;;
+esac
 [[ "$MULTIBAND_CUT_POLICY" == cap_candidates || "$MULTIBAND_CUT_POLICY" == all_unsupported ]] || {
   echo 'MULTIBAND_CUT_POLICY must be cap_candidates or all_unsupported' >&2; exit 2;
 }
 [[ "$ALLOW_UNCALIBRATED_NONBODY" == 0 || "$ALLOW_UNCALIBRATED_NONBODY" == 1 ]] || {
   echo 'ALLOW_UNCALIBRATED_NONBODY must be 0 or 1' >&2; exit 2;
 }
-for run in "$SDF_RUN" "$OUT" "$UDF_ONLY_RUN"; do
+for run in "$SDF_RUN" "$OUT" "$UDF_ONLY_RUN" "$ROOTLEAF_RUN"; do
   [[ -n "$run" && "$run" != */* && "$run" != '.' && "$run" != '..' ]] || {
-    echo 'SDF_RUN and OUT must be single run names' >&2; exit 2;
+    echo 'SDF_RUN, OUT, UDF_ONLY_RUN, and ROOTLEAF_RUN must be single run names' >&2; exit 2;
   }
 done
-[[ "$OUT" != "$SDF_RUN" ]] || { echo 'OUT and SDF_RUN must differ' >&2; exit 2; }
-if [[ "$CUT_MODE" == multiband_support ]]; then
-  [[ "$UDF_ONLY_RUN" != "$SDF_RUN" && "$UDF_ONLY_RUN" != "$OUT" ]] || {
-    echo 'UDF_ONLY_RUN must differ from SDF_RUN and OUT' >&2; exit 2;
+[[ "$OUT" != "$SDF_RUN" && "$ROOTLEAF_RUN" != "$OUT" && "$ROOTLEAF_RUN" != "$SDF_RUN" ]] || {
+  echo 'SDF, fused UDF, and root/leaf output run names must differ' >&2; exit 2;
+}
+if [[ "$CUT_MODE" != direct ]]; then
+  [[ "$UDF_ONLY_RUN" != "$SDF_RUN" && "$UDF_ONLY_RUN" != "$OUT" && "$UDF_ONLY_RUN" != "$ROOTLEAF_RUN" ]] || {
+    echo 'UDF_ONLY_RUN must differ from SDF_RUN, OUT and ROOTLEAF_RUN' >&2; exit 2;
   }
 fi
 # UDF's existing runner accepts only a filename from exp/train/manipulation/.
@@ -110,6 +122,12 @@ SDF_DIR="inference/$MODEL_SIZE/$SDF_RUN/$SHAPE"
 MANIFEST="$SDF_DIR/root_leaves_ownership.json"
 UDF_ONLY_EXPECTED_ROOT="inference/$MODEL_SIZE/$UDF_ONLY_RUN/$SHAPE"
 UDF_ONLY_ROOT="${UDF_ONLY_ROOT:-$UDF_ONLY_EXPECTED_ROOT}"
+ROOTLEAF_DIR="inference/$MODEL_SIZE/$ROOTLEAF_RUN/$SHAPE/udf_root_leaf_multiband"
+if [[ "$RUN_ROOTLEAF" == 1 ]]; then
+  [[ -f tools/udf_root_leaf_multiband.py ]] || {
+    echo 'Missing tools/udf_root_leaf_multiband.py (install patch 0017 first)' >&2; exit 2;
+  }
+fi
 
 # Explicit configuration filenames. Manifest validation is done BEFORE writing UDF YAML.
 builder_cmd=("$PYTHON" tools/build_split_manipulation.py \
@@ -134,14 +152,21 @@ IFS='|' read -r BUILT_SOURCE BUILT_SHAPE BUILT_FILENAME BUILT_FP <<< "$info"
 [[ -f "$UDF_COMBINED_YAML" ]] || { echo "Missing combined UDF YAML: $UDF_COMBINED_YAML" >&2; exit 2; }
 
 if [[ "$DRY_RUN" == 0 ]]; then
-  [[ -s "$SDF_DIR/riggable_fused_sdf_exterior.ply" ]] || {
-    echo "Missing fused SDF mesh: $SDF_DIR/riggable_fused_sdf_exterior.ply" >&2; exit 2
-  }
+  if [[ "$RUN_FUSED" == 1 ]]; then
+    [[ -s "$SDF_DIR/riggable_fused_sdf_exterior.ply" ]] || {
+      echo "Missing fused SDF mesh: $SDF_DIR/riggable_fused_sdf_exterior.ply" >&2; exit 2
+    }
+  fi
   [[ -d "$SDF_DIR/riggable_parts" ]] || {
     echo "Missing SDF riggable_parts: $SDF_DIR/riggable_parts" >&2; exit 2
   }
-  if [[ "$OVERWRITE_UDF" == 0 && -e "inference/$MODEL_SIZE/$OUT/$SHAPE" ]]; then
-    echo "UDF output already exists: $OUT (enable OVERWRITE_UDF or choose a new OUT)" >&2; exit 2
+  if [[ "$RUN_FUSED" == 1 && "$OVERWRITE_UDF" == 0 && -e "inference/$MODEL_SIZE/$OUT/$SHAPE" ]]; then
+    echo "Fused UDF output already exists: $OUT (enable OVERWRITE_UDF or choose a new OUT)" >&2; exit 2
+  fi
+  if [[ "$RUN_ROOTLEAF" == 1 && -e "$ROOTLEAF_DIR" ]]; then
+    echo "Root/leaf UDF output already exists: $ROOTLEAF_DIR" >&2
+    echo 'Choose a new UDF_ROOTLEAF_RUN_OVERRIDE; root/leaf outputs are never overwritten.' >&2
+    exit 2
   fi
 fi
 
@@ -152,7 +177,9 @@ printf '[UDF] Model config:         %s\n' "$UDF_NETWORK_CONFIG"
 printf '[UDF] SDF source run:       %s\n' "$SDF_DIR"
 printf '[UDF] Output: %-19s Resolution: %s\n' "$OUT" "$RESOLUTION"
 printf '[UDF] Fingerprint: %s\n' "$FP"
-printf '[UDF] Overwrite: %s\n' "$OVERWRITE_UDF"
+printf '[UDF] Output mode: %s\n' "$CUT_MODE"
+printf '[UDF] Root/leaf output: %s\n' "$ROOTLEAF_DIR"
+printf '[UDF] Fused overwrite: %s; root/leaf overwrite: never\n' "$OVERWRITE_UDF"
 if [[ -f "$MANIFEST" ]]; then
   echo '[UDF] Saved SDF fingerprint / ownership: MATCH'
 fi
@@ -164,7 +191,7 @@ cmd=("$PYTHON" tools/udf_run_direct.py --sdf-run "$SDF_RUN"
 [[ "$OVERWRITE_UDF" == 1 ]] && cmd+=(--overwrite)
 [[ "$ALLOW_UNCALIBRATED_NONBODY" == 1 ]] && cmd+=(--allow-uncalibrated-nonbody)
 [[ "$SKIP_CONNECTED_CLEANUP" == 1 ]] && cmd+=(--skip-connected-cleanup)
-if [[ "$CUT_MODE" == "multiband_support" ]]; then
+if [[ "$CUT_MODE" != direct ]]; then
   # UDF-only extraction uses exactly the split-generated common adaptation YAML
   # and trained UDF network config, just as the standalone 'test.py -a udf'.
   # It outputs one <index>_direct_*.ply + 4 nested debug clouds per adaptation.
@@ -212,15 +239,35 @@ PY_CLEAN
     "${udf_only_cmd[@]}"
     "${assets_cmd[@]:0:2}" stamp "${assets_cmd[@]:2}"
   fi
-  cmd+=(--cut-mode multiband_support --multiband-cut-policy "$MULTIBAND_CUT_POLICY"
-        --udf-only-root "$UDF_ONLY_ROOT"
-        --common-yaml "$ADAPTATIONS_YAML" --skip-connected-cleanup)
-  [[ -z "$REUSE_CONSISTENCY" ]] || cmd+=(--reuse-consistency "$REUSE_CONSISTENCY")
+  if [[ "$RUN_FUSED" == 1 ]]; then
+    cmd+=(--cut-mode multiband_support --multiband-cut-policy "$MULTIBAND_CUT_POLICY"
+          --udf-only-root "$UDF_ONLY_ROOT"
+          --common-yaml "$ADAPTATIONS_YAML" --skip-connected-cleanup)
+    [[ -z "$REUSE_CONSISTENCY" ]] || cmd+=(--reuse-consistency "$REUSE_CONSISTENCY")
+  fi
 fi
 
-printf '[UDF] Command:'; printf ' %q' "${cmd[@]}"; printf '\n'
+rootleaf_cmd=("$PYTHON" tools/udf_root_leaf_multiband.py
+  --sdf-shape "$SDF_DIR"
+  --udf-only-root "$UDF_ONLY_ROOT"
+  --common-yaml "$ADAPTATIONS_YAML"
+  --out "$ROOTLEAF_DIR")
+if [[ "$RUN_FUSED" == 1 ]]; then
+  printf '[UDF fused] Command:'; printf ' %q' "${cmd[@]}"; printf '\n'
+fi
+if [[ "$RUN_ROOTLEAF" == 1 ]]; then
+  printf '[UDF rootleaf] Command:'; printf ' %q' "${rootleaf_cmd[@]}"; printf '\n'
+fi
 if [[ "$DRY_RUN" == 1 ]]; then
   echo '[UDF] DRY_RUN=1; model inference was not started.'
   exit 0
 fi
-"${cmd[@]}"
+
+# Fused and independent root/leaf outputs use the SAME validated UDF-only assets.
+# Neither mesh is used as input to the other. Root/leaf output is never overwritten.
+if [[ "$RUN_FUSED" == 1 ]]; then
+  "${cmd[@]}"
+fi
+if [[ "$RUN_ROOTLEAF" == 1 ]]; then
+  "${rootleaf_cmd[@]}"
+fi
