@@ -741,11 +741,12 @@ class AgentSDFDC(AgentSDF):
                 and bool(config.get('sdf_fused_exterior_0087', False))):
             return sdf_grid.extract_mesh(keep_largest=False)
 
-        # In the root/leaves rigging exporter each leaf is a separate
-        # support-masked native MC field. Avoid constructing the full DCSDD
-        # input arrays merely to run this local MC extraction.
-        if method in {'mc', 'marching_cubes'} and mc_method == 'extract_mesh_masked_cropped':
-            return sdf_grid.extract_mesh_masked_cropped()
+        # Root/leaf components are partial SDF fields: MC must respect
+        # evaluated support, not contour the +10 unqueried sentinel.
+        # Dispatch to native masked MC without building DCSDD input arrays.
+        if method in {'mc', 'marching_cubes'} and mc_method in (
+                'extract_mesh_masked_cropped', 'extract_mesh_masked'):
+            return getattr(sdf_grid, mc_method)()
 
         name = str(context).split(":")[-1] if context else ""
         if not name:

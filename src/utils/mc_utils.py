@@ -315,6 +315,61 @@ class MCGrid():
         return mesh
 
 
+    def extract_mesh_masked_cropped(self, face_flip=True, pad=1):
+        """Contour only evaluated SDF support, on its cropped bounding box.
+
+        ``empty_marks`` distinguishes unqueried grid cells from valid positive
+        SDF samples.  Without ``mask=valid``, native MC interprets the +10
+        sentinel outside the evaluated support as real outside geometry and
+        can create false caps across an accessory's cropped boundary.
+
+        The active runtime grid is ``utils.mc_utils.MCGrid`` (used by
+        test_dc.py), which previously lacked this method even though the
+        separate ``ngc.handle_utils.MCGrid`` already implemented it.
+        """
+        n = self.reso + 1
+        valid_idx = np.flatnonzero(~self.empty_marks)
+        if valid_idx.size == 0:
+            return trimesh.Trimesh(
+                vertices=np.zeros((0, 3)),
+                faces=np.zeros((0, 3), dtype=np.int64),
+                process=False,
+            )
+
+        axis0 = valid_idx // (n * n)
+        axis1 = (valid_idx // n) % n
+        axis2 = valid_idx % n
+        lo = np.array([axis0.min(), axis1.min(), axis2.min()], dtype=int)
+        hi = np.array([axis0.max(), axis1.max(), axis2.max()], dtype=int)
+        lo = np.maximum(lo - int(pad), 0)
+        hi = np.minimum(hi + int(pad), n - 1)
+        slc = tuple(slice(int(lo[i]), int(hi[i]) + 1) for i in range(3))
+        values = np.ascontiguousarray(self.val_grid.reshape((n, n, n))[slc])
+        valid = np.ascontiguousarray((~self.empty_marks).reshape((n, n, n))[slc])
+        level = float(self.grid_config['level'])
+        active = values[valid]
+        if not (np.any(active < level) and np.any(active > level)):
+            return trimesh.Trimesh(
+                vertices=np.zeros((0, 3)),
+                faces=np.zeros((0, 3), dtype=np.int64),
+                process=False,
+            )
+        step = float(self.grid_config['step'])
+        verts, faces, _, _ = skimage.measure.marching_cubes(
+            values, level=level, spacing=[step] * 3, mask=valid
+        )
+        verts += self.grid_config['origin'] + lo * step
+        if self.grid_config['do_flip']:
+            verts = verts[:, [2, 1, 0]]
+        if face_flip:
+            faces = faces[:, [0, 2, 1]]
+        return trimesh.Trimesh(vertices=verts, faces=faces, process=False)
+
+    def extract_mesh_masked(self, face_flip=True):
+        """Support-aware native MC without materializing the full dense mask."""
+        return self.extract_mesh_masked_cropped(face_flip=face_flip)
+
+
     def extract_mesh1(self, face_flip=True, pad=2, keep_largest=True):
         config = self.grid_config
         N1 = self.reso + 1
