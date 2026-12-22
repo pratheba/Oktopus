@@ -2,6 +2,10 @@
 # These are NOT per-part adaptations. Normally do not edit during fitting.
 # All original top-level SDF settings are preserved by defaults + case_overrides.
 defaults:
+  surface_extraction: ours
+  dcsdd_methods:
+    - ours
+  dcsdd_compact_staging: true
   dcsdd_bounded_filtering: true
   dcsdd_crop_grid: true
   dcsdd_fast_bbox_marking: true
@@ -26,22 +30,32 @@ case_overrides:
     combine_adaptations: true
     export_individual_meshes: true
     sdf_fused_exterior_0087: true
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
   dec02_adapt_devil_boots:
     combine_adaptations: true
     export_individual_meshes: true
     sdf_fused_exterior_0087: true
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
   dec02_adapt_devil_puffer:
     combine_adaptations: true
     export_individual_meshes: false
     sdf_fused_exterior_0087: true
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
   nov25_adapt_armadillo_boots:
     combine_adaptations: true
     export_individual_meshes: true
     sdf_fused_exterior_0087: true
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
   nov25_adapt_armadillo_dress2_v2:
     combine_adaptations: true
     export_individual_meshes: true
     sdf_fused_exterior_0087: true
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
   nov25_adapt_armadillo_puffer:
     combine_adaptations: true
     export_individual_meshes: true
@@ -50,22 +64,32 @@ case_overrides:
     combine_adaptations: true
     export_individual_meshes: true
     sdf_fused_exterior_0087: true
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
   nov25_adapt_trex1_puffer:
     combine_adaptations: true
     export_individual_meshes: true
     sdf_fused_exterior_0087: true
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
   nov25_adapt_trex2_dress2_v2:
     combine_adaptations: true
     export_individual_meshes: true
     sdf_fused_exterior_0087: true
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
   nov25_adapt_trex2_dress2_v2_rigid:
     combine_adaptations: true
     export_individual_meshes: true
     sdf_fused_exterior_0087: true
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
   nov25_adapt_trex_boots:
     combine_adaptations: true
     export_individual_meshes: true
     sdf_fused_exterior_0087: true
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
   oct22_adapt_oktopus_cone_post_0091:
     dcsdd_bounded_filtering: false
     combine_adaptations: true
@@ -99,3 +123,71 @@ case_overrides:
     combine_adaptations: true
     individual_support_aware_mc: true
     export_individual_meshes: false
+  dec02_adapt_devil_puffer_rigid:
+    combine_adaptations: true
+    sdf_fused_exterior_0087: true
+    export_individual_meshes: false
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
+  dec16_adapt_biped_platformboots1:
+    combine_adaptations: true
+    sdf_fused_exterior_0087: true
+    export_individual_meshes: false
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
+  dec16_adapt_trex2_13_boots3:
+    dcsdd_compact_staging: true
+  dec20_adapt_trex2_13_v2_boots3:
+    dcsdd_compact_staging: true
+  dec20_adapt_trex2_13_v2_puffer:
+    combine_adaptations: true
+    sdf_fused_exterior_0087: true
+    export_individual_meshes: false
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
+  dec20_adapt_trex2_13_v2_puffer_var2:
+    combine_adaptations: true
+    sdf_fused_exterior_0087: true
+    export_individual_meshes: false
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
+  dec21_adapt_armadillo3_puffer:
+    combine_adaptations: true
+    sdf_fused_exterior_0087: true
+    export_individual_meshes: false
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
+  dec21_adapt_armadillo_puffer:
+    combine_adaptations: true
+    sdf_fused_exterior_0087: true
+    export_individual_meshes: false
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
+  nov25_adapt_trex1_boots1:
+    combine_adaptations: true
+    sdf_fused_exterior_0087: true
+    export_individual_meshes: false
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
+  nov25_adapt_trex1_puffer_orig:
+    combine_adaptations: true
+    sdf_fused_exterior_0087: true
+    export_individual_meshes: false
+    sdf_puffer_sparse_groups: true
+    sdf_puffer_minimal_staging: true
+  oct22_adapt_oktopus_boots_t1:
+    dcsdd_compact_staging: true
+  oct22_adapt_oktopus_boots_t2:
+    dcsdd_compact_staging: true
+  oct22_adapt_oktopus_boots_t3:
+    dcsdd_compact_staging: true
+  oct22_adapt_oktopus_boots_t4:
+    dcsdd_compact_staging: true
+  oct22_adapt_oktopus_boots_t5:
+    dcsdd_compact_staging: true
+  oct22_adapt_oktopus_boots_t6:
+    dcsdd_compact_staging: true
+  oct22_adapt_oktopus_boots_t7_boot1_only:
+    dcsdd_compact_staging: true
+  oct22_adapt_oktopus_boots_t8:
+    dcsdd_compact_staging: true
