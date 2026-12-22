@@ -69,7 +69,7 @@ adaptations:
   auto_avatar_snug_field: true
   use_soft_snug: false
   use_hard_avatar_clamp: false
-  cut_avatar: true
+  cut_avatar: false
   snug_field_n_s: 12
   snug_field_n_theta: 48
   snug_surface_band: 0.015
@@ -102,7 +102,7 @@ adaptations:
   auto_avatar_snug_field: true
   use_soft_snug: false
   use_hard_avatar_clamp: false
-  cut_avatar: true
+  cut_avatar: false
   snug_field_n_s: 128
   snug_field_n_theta: 64
   snug_surface_band: 0.015
@@ -137,7 +137,7 @@ adaptations:
   auto_avatar_snug_field: true
   use_soft_snug: false
   use_hard_avatar_clamp: false
-  cut_avatar: true
+  cut_avatar: false
   snug_field_n_s: 12
   snug_field_n_theta: 64
   snug_surface_band: 0.015
@@ -172,7 +172,7 @@ adaptations:
   auto_avatar_snug_field: true
   use_soft_snug: false
   use_hard_avatar_clamp: false
-  cut_avatar: true
+  cut_avatar: false
   snug_field_n_s: 12
   snug_field_n_theta: 48
   snug_surface_band: 0.015
