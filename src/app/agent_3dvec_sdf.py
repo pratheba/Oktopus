@@ -2301,8 +2301,8 @@ class AgentSDF(AgentBase):
         if fused_exterior_0087 and not extraction_config.get('sdf_stream_combined_wrap', False):
             if not combine_adaptations:
                 raise ValueError('0087 fused exterior requires combine_adaptations: true')
-            if requested_extractor != 'ours':
-                raise ValueError('0087 fused exterior requires DCSDD surface_extraction=ours')
+            if requested_extractor not in ('ours', 'marching_cubes'):
+                raise ValueError('0087 fused exterior requires MC or DCSDD ours extraction')
             if root_leaf_plan is not None and root_leaf_plan.export_legacy_combined:
                 raise ValueError('Use either 0087 fused exterior or export_legacy_combined, not both')
             from app.sdf_puffer_sparse_groups import merge_sparse_field_min

@@ -732,6 +732,15 @@ class AgentSDFDC(AgentSDF):
         method = spec if isinstance(spec, str) else "run_ours"
         method = method.lower()
 
+        # A fused MC preview is the same scalar min-union as DCSDD, contoured
+        # with native MC. Do not retain only the largest connected component:
+        # unrelated disconnected roots/leaves must remain visible. This also
+        # avoids converting the whole grid to the DCSDD reference format.
+        if (method in {'mc', 'marching_cubes'}
+                and context == 'combined'
+                and bool(config.get('sdf_fused_exterior_0087', False))):
+            return sdf_grid.extract_mesh(keep_largest=False)
+
         # In the root/leaves rigging exporter each leaf is a separate
         # support-masked native MC field. Avoid constructing the full DCSDD
         # input arrays merely to run this local MC extraction.
