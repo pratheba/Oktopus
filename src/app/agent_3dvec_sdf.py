@@ -2790,7 +2790,9 @@ class AgentSDF(AgentBase):
 
                     # IMPORTANT:
                     # For direct mode, store the actual support used by inference.
-                    acc_coords = accessory_data["coords"]
+                    # The cache block below is commented out. Do not retain an
+                    # otherwise-unused alias to the full first-pass coordinates;
+                    # at 2048 this can keep a multi-GB staging array alive.
                     #acc_intpl = accessory_curve_handle.core.interpolate(acc_coords)
                     #adapted_support_cache[cache_key] = {
                     #    "coords": acc_coords.copy(),
@@ -2882,6 +2884,10 @@ class AgentSDF(AgentBase):
                             delta_out_max=adapt_arg.get("snug_delta_out_max", None),
                             debug=bool(adapt_arg.get("snug_debug", True)),
                         )
+                        # These two whole-section inference outputs are no
+                        # longer needed. Free them BEFORE the expensive second
+                        # filter_grid_adapt call, preserving the snug result.
+                        del acc_out0, avatar_out0
 
                         if snug_field is not None:
                             # Explicit opt-in hand-off to UDF/NSDUDF. When the
@@ -2998,7 +3004,9 @@ class AgentSDF(AgentBase):
 
                     if acc_vals_detail is not None:
                         acc_vals_detail = np.where(valid_support, acc_vals_detail, 0.0)
-
+                    # The mask has served every consumer; do not retain it
+                    # throughout the remaining stages of this adaptation.
+                    del valid_support
 
 
                 if acc_vals_detail is None:
@@ -3631,6 +3639,17 @@ class AgentSDF(AgentBase):
                         del avatar_out
                     del direct_record_0053
                     prediction_stream_0053.cleanup()
+                else:
+                    # Without 0053, the same large output/staging arrays were
+                    # previously retained until later items overwrote them.
+                    # All downstream consumers have finished by this point.
+                    del acc_out, acc_vals, acc_vals_base, acc_vals_detail
+                    del accessory_data, avatar_data, kidx, vals_final, vals_base_fit
+                    if avatar_out is not None:
+                        del avatar_out
+                # Release any final-avatar SDF view and the localization mask.
+                # Both were only used in composition above.
+                del avatar_sdf_for_offset, inside
 
                 # The remaining steps only need the accumulated values.
                 if perf_timing:
