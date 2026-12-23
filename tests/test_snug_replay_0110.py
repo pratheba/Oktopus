@@ -69,6 +69,46 @@ class SnugReplay0110(unittest.TestCase):
                     stage.cleanup()
                 self.grid._bounded_scratch.clear()
 
+    def test_single_batch_inference_metadata_is_not_replayed(self):
+        import torch
+        from agent_3dvec_base import AgentBase
+
+        agent = AgentBase()
+        agent.device = torch.device('cpu')
+        agent.feat_dict = {'acc': 1, 'avatar': 2}
+        agent.model = mock.Mock()
+        agent.model.inference_full.side_effect = lambda data, **kw: {
+            'dist': torch.zeros(len(data['coords'])),
+            'dist_base': torch.zeros(len(data['coords'])),
+        }
+        for audit in (False, True):
+            with self.subTest(audit=audit), tempfile.TemporaryDirectory() as tmp:
+                self.grid.memmap_dir = tmp
+                args = dict(self.args, sdf_snug_replay_audit_0110=audit)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    acc, av, idx, inside = self.handle.filter_grid_adapt(self.grid, args)
+                    self.assertGreater(len(idx), 0)
+                    # Invoke the actual single-batch helper that mutates both
+                    # dictionaries in the production auto-snug first pass.
+                    for data, key in ((acc, 'acc'), (av, 'avatar')):
+                        agent._inference_full_vals(data, key, batch_size=len(idx)+1,
+                                                   slice_batches=True)
+                        self.assertIn('device', data)
+                        self.assertIn('curve_idx', data)
+                    args['avatar_snug_scale_field'] = self.field
+                    ref = self.handle.filter_grid_adapt(
+                        self.grid, dict(args, sdf_snug_replay_0110=False))
+                    result = self.handle.replay_snug_localization_0110(
+                        self.grid, args, acc, av, idx, inside)
+                np.testing.assert_array_equal(result[2], ref[2])
+                for new, old in zip(result[:2], ref[:2]):
+                    self.assertEqual(set(new), set(old))
+                    for key in old:
+                        np.testing.assert_array_equal(new[key], old[key], err_msg=key)
+                for stage in self.grid._bounded_scratch:
+                    stage.cleanup()
+                self.grid._bounded_scratch.clear()
+
     def test_unsupported_penetration_guard_does_not_record_replay(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
             self.grid.memmap_dir=tmp

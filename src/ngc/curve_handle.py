@@ -1226,6 +1226,13 @@ class CurveHandle():
             raise RuntimeError('0110 inconsistent first-pass replay metadata')
         if adapt_arg.get('avatar_snug_scale_field') is None:
             raise RuntimeError('0110 requires the computed snug field')
+        # AgentBase._inference_full_vals adds scalar inference metadata in
+        # place on the single-batch path. These are not localized arrays.
+        # The legacy second filter_grid_adapt returns fresh dictionaries;
+        # restore that same schema before replaying or slicing the stage.
+        for data in (accessory_data, avatar_data):
+            data.pop('device', None)
+            data.pop('curve_idx', None)
         audit = bool(adapt_arg.get('sdf_snug_replay_audit_0110', False))
         reference = None
         if audit:
