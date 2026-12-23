@@ -72,6 +72,14 @@ overrides = data.setdefault('case_overrides', {})
 if case not in overrides:
     raise SystemExit(f'Missing SDF fixed profile {case!r}; apply your all-case DCSDD profiles first.')
 profile = overrides[case]
+if profile.get('sdf_snug_replay_0110', False):
+    # Keep the existing dense MC preview behavior for the new T-Rex profiles.
+    profile.update(sdf_candidate_safe_prune_0094=False,
+                   sdf_candidate_safe_audit_0094=False,
+                   sdf_snug_replay_0110=False,
+                   sdf_snug_replay_audit_0110=False,
+                   sdf_vectorize_wrap_0061=False,
+                   sdf_vectorize_wrap_audit_0061=False)
 profile.update({
     'surface_extraction': 'mc',
     'dcsdd_methods': [],
@@ -89,6 +97,34 @@ with open(dst, 'w', encoding='utf-8') as fp:
     yaml.safe_dump(data, fp, sort_keys=False)
 PY
   SDF_FIXED_EFFECTIVE="$TEMP_FIXED"
+fi
+
+if [[ "${SDF_LOCALIZATION_AUDIT:-0}" == 1 ]]; then
+  [[ "$EXTRACTOR" == ours && "$RESOLUTION" -le 256 ]] || {
+    echo 'Localization audit requires EXTRACTOR=ours and RESOLUTION<=256' >&2; exit 2;
+  }
+  mkdir -p "$SCRATCH_DIR"
+  TEMP_FIXED="$(mktemp "${SCRATCH_DIR%/}/${CASE}_audit_fixed_XXXXXXXX.yaml")"
+  trap '[[ -z "$TEMP_FIXED" ]] || rm -f -- "$TEMP_FIXED"' EXIT
+  "$PYTHON" - "$SDF_FIXED_YAML" "$TEMP_FIXED" "$SDF_SETTINGS_KEY" <<'PY_AUDIT'
+import sys, yaml
+src, dst, case = sys.argv[1:]
+with open(src) as fp:
+    data = yaml.safe_load(fp)
+profile = data['case_overrides'][case]
+for flag in ('sdf_candidate_safe_prune_0094', 'sdf_vectorize_wrap_0061', 'sdf_snug_replay_0110'):
+    if not profile.get(flag):
+        raise SystemExit('Localization audit requires enabled ' + flag)
+profile.update(sdf_candidate_safe_audit_0094=True,
+               sdf_vectorize_wrap_audit_0061=True,
+               sdf_snug_replay_audit_0110=True)
+with open(dst, 'w') as fp:
+    yaml.safe_dump(data, fp, sort_keys=False)
+PY_AUDIT
+  SDF_FIXED_EFFECTIVE="$TEMP_FIXED"
+  # Keep audit-generated YAML separate from normal production YAML.
+  SDF_COMBINED_YAML="${SDF_COMBINED_YAML%.yaml}_audit.yaml"
+  OUT="${OUT}_localization_audit"
 fi
 
 info=$("$PYTHON" tools/build_split_manipulation.py \
@@ -131,7 +167,7 @@ IFS='|' read -r BOUND FAST CROP AFTER FUSED HAS_ROOT_LEAVES <<< "$settings"
 printf '\n[SDF] Case: %s    shape: %s\n' "$CASE" "$SHAPE"
 printf '[SDF] Extractor: %s   resolution: %s\n' "$EXTRACTOR" "$RESOLUTION"
 printf '[SDF] Editable common YAML: %s\n' "$ADAPTATIONS_YAML"
-printf '[SDF] Fixed YAML: %s%s\n' "$SDF_FIXED_YAML" "${TEMP_FIXED:+ (temporary MC overlay)}"
+printf '[SDF] Fixed YAML: %s%s\n' "$SDF_FIXED_YAML" "${TEMP_FIXED:+ (temporary execution overlay)}"
 printf '[SDF] Generated YAML: %s\n' "$SDF_COMBINED_YAML"
 printf '[SDF] Trained model: %s\n' "$SDF_NETWORK_CONFIG"
 printf '[SDF] Output: inference/4M/%s/%s/\n' "$OUT" "$SHAPE"

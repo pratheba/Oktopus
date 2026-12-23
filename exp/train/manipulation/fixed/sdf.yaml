@@ -140,12 +140,26 @@ case_overrides:
   dec20_adapt_trex2_13_v2_boots3:
     dcsdd_compact_staging: true
   dec20_adapt_trex2_13_v2_puffer:
+    # 0110: certified candidate ROI, vectorized wrap, accepted-coordinate snug replay.
+    sdf_candidate_safe_prune_0094: true
+    sdf_candidate_safe_audit_0094: false
+    sdf_vectorize_wrap_0061: true
+    sdf_vectorize_wrap_audit_0061: false
+    sdf_snug_replay_0110: true
+    sdf_snug_replay_audit_0110: false
     combine_adaptations: true
     sdf_fused_exterior_0087: true
     export_individual_meshes: false
     sdf_puffer_sparse_groups: true
     sdf_puffer_minimal_staging: true
   dec20_adapt_trex2_13_v2_puffer_var2:
+    # 0110: certified candidate ROI, vectorized wrap, accepted-coordinate snug replay.
+    sdf_candidate_safe_prune_0094: true
+    sdf_candidate_safe_audit_0094: false
+    sdf_vectorize_wrap_0061: true
+    sdf_vectorize_wrap_audit_0061: false
+    sdf_snug_replay_0110: true
+    sdf_snug_replay_audit_0110: false
     combine_adaptations: true
     sdf_fused_exterior_0087: true
     export_individual_meshes: false

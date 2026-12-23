@@ -1035,6 +1035,22 @@ class CurveHandle():
             inference_keys = frozenset((
                 "samples_local", "coords", "angles", "radius", "rho", "rho_n",
             ))
+            replay_0110 = bool(adapt_arg.get('sdf_snug_replay_0110', False)) and (
+                puffer_minimal and puffer_wrap_staging
+                and adapt_arg.get('auto_avatar_snug_field', False)
+                and not adapt_arg.get('sdf_localize_sphere_0058', False)
+                and not adapt_arg.get('sdf_localize_reuse_0059', False)
+                and not adapt_arg.get('use_adapt_control_field', False)
+                and not adapt_arg.get('use_adapt_train_radius', False)
+                and not adapt_arg.get('_udf_seam_query_projection_outside', False)
+                and not adapt_arg.get('snug_penetration_guard', False)
+            )
+            adapt_arg.pop('_snug_replay_batches_0110', None)
+            if adapt_arg.get('sdf_snug_replay_0110', False) and not replay_0110:
+                if adapt_arg.get('sdf_snug_replay_audit_0110', False):
+                    raise ValueError('0110 audit: unsupported staged snug configuration')
+                print('[sdf_snug_replay_0110] fallback=original_second_pass', flush=True)
+            replay_batches_0110 = []
             written = 0
             candidate_offset = 0
             core_localize_s = 0.0
@@ -1079,6 +1095,8 @@ class CurveHandle():
                 core_localize_s += perf_counter() - call_t0
                 write_t0 = perf_counter()
                 n_take = len(accepted_local)
+                if replay_0110 and n_take:
+                    replay_batches_0110.append(n_take)
                 idx_buffer[written:written+n_take] = candidate_idx[accepted_local]
                 stage_bytes += n_take * np.dtype(np.int64).itemsize
                 if puffer_minimal:
@@ -1118,6 +1136,11 @@ class CurveHandle():
                 written += n_take
                 candidate_offset += len(candidate_idx)
             assert candidate_offset == n_candidate
+            if replay_0110:
+                adapt_arg['_snug_replay_batches_0110'] = replay_batches_0110
+                print('[sdf_snug_replay_0110] saved_projection=True',
+                      'batches=', len(replay_batches_0110), 'accepted=', written,
+                      'first_candidates=', n_candidate, flush=True)
             accessory_data = {
                 **{k: v[:written] for k, v in output_buffers.get("avatar", {}).items()},
                 **{k: v[:written] for k, v in output_buffers.get("accessory", {}).items()},
@@ -1185,6 +1208,60 @@ class CurveHandle():
                 "localize_s=", f"{localize_s:.3f}",
             )
 
+        return accessory_data, avatar_data, kidx, inside
+
+    def replay_snug_localization_0110(self, mc_grid, adapt_arg, accessory_data,
+                                      avatar_data, kidx, inside):
+        """Correct only the accepted rows, retaining first-pass order/partition.
+
+        The snug field is consumed after avatar projection and acceptance.
+        Reuse the saved projection coordinates and write corrected accessory
+        fields into the existing stage. No second dense candidate traversal or
+        second set of disk-backed model-input arrays is needed.
+        """
+        batches = adapt_arg.pop('_snug_replay_batches_0110', None)
+        if batches is None:
+            return self.filter_grid_adapt(mc_grid, adapt_arg)
+        if sum(batches) != len(kidx) or inside is not None:
+            raise RuntimeError('0110 inconsistent first-pass replay metadata')
+        if adapt_arg.get('avatar_snug_scale_field') is None:
+            raise RuntimeError('0110 requires the computed snug field')
+        audit = bool(adapt_arg.get('sdf_snug_replay_audit_0110', False))
+        reference = None
+        if audit:
+            # Full second pass for numerical equivalence at small resolution.
+            ref_arg = dict(adapt_arg, sdf_snug_replay_0110=False)
+            reference = self.filter_grid_adapt(mc_grid, ref_arg)
+            if not np.array_equal(reference[2], kidx):
+                raise RuntimeError('0110 audit: accepted global indices changed')
+        quiet_arg = dict(adapt_arg, adapt_debug_counts=False, snug_debug=False)
+        t0 = perf_counter()
+        start = 0
+        for count in batches:
+            stop = start + count
+            sl = slice(start, stop)
+            quiet_arg['_snug_projected_coords_0110'] = avatar_data['coords'][sl]
+            acc, av, accepted = self.core.localize_samples_adapt(
+                mc_grid.idx2pts(kidx[sl]), quiet_arg)
+            if not np.array_equal(accepted, np.arange(count)):
+                raise RuntimeError('0110 replay: first-pass acceptance changed')
+            # Projection and source features must remain EXACTLY unchanged.
+            for key, original in avatar_data.items():
+                if not np.array_equal(av[key], original[sl], equal_nan=True):
+                    raise RuntimeError('0110 replay: avatar field changed: ' + key)
+            for key, original in accessory_data.items():
+                corrected = acc[key]
+                if reference is not None:
+                    np.testing.assert_array_equal(corrected, reference[0][key][sl],
+                                                  err_msg='0110 corrected ' + key)
+                if corrected.shape != original[sl].shape or corrected.dtype != original.dtype:
+                    raise RuntimeError('0110 replay: accessory layout changed: ' + key)
+                original[sl] = corrected
+            start = stop
+        print('[sdf_snug_replay_0110] corrected=', start,
+              'second_broad_candidates=0 second_projection_queries=0',
+              'reused_stage=True', 'audit=', audit,
+              'replay_s=', f'{perf_counter()-t0:.3f}', flush=True)
         return accessory_data, avatar_data, kidx, inside
 
     def filter_grid_adapt_test(self, mc_grid, adapt_arg):

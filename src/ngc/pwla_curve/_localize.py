@@ -211,7 +211,8 @@ class _LocalizeMixin:
                          projection_grid_0062=False,
                          projection_grid_audit_0062=False,
                          projection_grid_cell_ratio_0062=0.30,
-                         projection_bound_query_0062=False):
+                         projection_bound_query_0062=False,
+                         projected_coords_0110=None):
         # Owned-volume gate: drop samples that fall outside the dilated voxel
         # mask of surface_points_owned BEFORE running the cylinder projection.
         # The returned `inside` indices still index into the ORIGINAL input.
@@ -244,7 +245,17 @@ class _LocalizeMixin:
             and projection_s0 is not None and projection_s1 is not None
             else None
         )
-        if projection_s0 is not None and projection_s1 is not None:
+        if projected_coords_0110 is not None:
+            # Accepted coordinates from the immediately preceding snug pass.
+            # Recompute the original gate/model fields without another KD query.
+            if (projection_sphere_0058 or projection_reuse_0059 or outside
+                    or update_curve or return_sdf):
+                raise ValueError('0110 replay requires ordinary direct localization')
+            sample_keypoint_map = np.asarray(projected_coords_0110)
+            if (sample_keypoint_map.shape != (len(pointcloudsamples),)
+                    or not np.isfinite(sample_keypoint_map).all()):
+                raise ValueError('0110 invalid saved projection coordinates')
+        elif projection_s0 is not None and projection_s1 is not None:
             if k_project is not None and int(k_project) > 1:
                 # Loop-aware interval projection: pick, per sample, the in-interval
                 # arm with the smallest cylinder-normalized radius.
@@ -1231,6 +1242,8 @@ class _LocalizeMixin:
             projection_grid_audit_0062=bool(adapt_arg.get('sdf_projection_grid_audit_0062', False)),
             projection_grid_cell_ratio_0062=float(adapt_arg.get('sdf_projection_grid_cell_ratio_0062', 0.30)),
             projection_bound_query_0062=bool(adapt_arg.get('sdf_projection_bound_query_0062', False)),
+            **({'projected_coords_0110': adapt_arg['_snug_projected_coords_0110']}
+               if '_snug_projected_coords_0110' in adapt_arg else {}),
         )
 
         if stage_clock_0059 is not None:
@@ -1736,7 +1749,7 @@ class _LocalizeMixin:
                     theta_src,
                 )
 
-                if adapt_arg.get("snug_debug", False):
+                if adapt_arg.get("snug_debug", False) and len(snug_scale):
                     print(
                         "[snug_scale_apply]",
                         "min/mean/max=",

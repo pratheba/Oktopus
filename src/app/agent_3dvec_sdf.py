@@ -2099,6 +2099,8 @@ class AgentSDF(AgentBase):
                         'sdf_puffer_sparse_groups',
                         'sdf_fused_exterior_0087',
                         'sdf_puffer_minimal_staging',
+                        'sdf_snug_replay_0110',
+                        'sdf_snug_replay_audit_0110',
                         'sdf_puffer_direct_predictions_0053',
                         'sdf_projection_workers_0054',
                         'sdf_projection_cache_0054',
@@ -2604,7 +2606,11 @@ class AgentSDF(AgentBase):
                 )
                 if extraction_config.get('sdf_puffer_direct_predictions_0053', False) and not direct_0053:
                     raise ValueError('0053 requires bounded mixed-puffer root-leaf direct adaptations')
+                if direct_0053 and adapt_arg.get('auto_avatar_snug_field', False):
+                    raise ValueError('0053 direct predictions do not support automatic snug; use 0051/0110 staging')
                 adapt_arg['_sdf_puffer_direct_predictions_0053'] = direct_0053
+                for flag in ('sdf_snug_replay_0110', 'sdf_snug_replay_audit_0110'):
+                    adapt_arg.setdefault(flag, bool(extraction_config.get(flag, False)))
                 adapt_arg.setdefault(
                     'dcsdd_filter_batch_size',
                     int(extraction_config.get('dcsdd_filter_batch_size', 262144)),
@@ -2923,10 +2929,12 @@ class AgentSDF(AgentBase):
                             # Rerun direct adaptation with the correction field.
                             # Reuse mc_grid as the geometry/indexing source; this
                             # call does not mutate its SDF accumulator.
-                            accessory_data, avatar_data, kidx, inside = curve.filter_grid_adapt(
-                                mc_grid,
-                                adapt_arg,
-                            )
+                            if '_snug_replay_batches_0110' in adapt_arg:
+                                accessory_data, avatar_data, kidx, inside = curve.replay_snug_localization_0110(
+                                    mc_grid, adapt_arg, accessory_data, avatar_data, kidx, inside)
+                            else:
+                                accessory_data, avatar_data, kidx, inside = curve.filter_grid_adapt(
+                                    mc_grid, adapt_arg)
 
                             # If this direct accessory is cached for dependent children,
                             # refresh the cached support to match the corrected pass.
