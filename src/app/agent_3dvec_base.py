@@ -412,7 +412,17 @@ class AgentBase():
         end_margin=0.0,
         verbose=False,
         name="",
+        chunk_size=None,
     ):
+        # 0113 is opt-in at the SDF call site; other agents keep the legacy
+        # implementation. The fast path handles the normal 1-D predictions.
+        # Float32 coordinate comparisons to float64 bin edges can differ
+        # between NumPy 1.x and 2.x. Keep the legacy path for such inputs.
+        if (chunk_size is not None and np.ndim(pred_sdf) == 1 and len(pred_sdf)
+                and np.asarray(samples_data['coords']).dtype == np.float64):
+            return self._clamp_pred_sdf_chunked_0113(
+                pred_sdf, samples_data, positive_value, rho_limit,
+                verbose, name, chunk_size)
 #        valid, debug = self.local_support_mask(
 #            samples_data,
 #            w_limit=w_limit,
@@ -488,6 +498,61 @@ class AgentBase():
             )
 
         return pred_sdf, valid
+
+    def _clamp_pred_sdf_chunked_0113(self, pred_sdf, samples_data,
+                                      positive_value, rho_limit, verbose,
+                                      name, chunk_size):
+        """Same whole-section quantiles and clamp, with bounded temporaries.
+
+        Only near-surface rho samples are retained for exact global quantiles.
+        Full/base calls must stay separate; their near-zero sets differ.
+        """
+        from app.dcsdd_stream_boot import GlobalRhoCalibration, clamp_with_profile
+        from time import perf_counter
+
+        chunk_size = int(chunk_size)
+        if chunk_size <= 0:
+            raise ValueError('0113 support chunk size must be positive')
+        pred = np.asarray(pred_sdf)
+        sl = np.asarray(samples_data['samples_local'])
+        coords = np.asarray(samples_data['coords']).reshape(-1)
+        n = len(pred)
+        if len(sl) != n or len(coords) != n:
+            raise ValueError('0113 support input lengths differ')
+        t0 = perf_counter()
+        cal = GlobalRhoCalibration(n_bins=48, surface_band=0.03)
+        for start in range(0, n, chunk_size):
+            block = slice(start, min(start + chunk_size, n))
+            cal.add(pred[block], sl[block], coords[block])
+        profile = cal.finish(q=0.98, margin=0.08, smooth_s=2.0,
+                             fallback=rho_limit)
+        n_near = cal.count
+        del cal  # free exact quantile samples before allocating output
+        t1 = perf_counter()
+        # The legacy np.maximum promotes to the float64 interpolated profile.
+        result = np.empty(n, dtype=np.result_type(pred.dtype, np.float64))
+        valid = np.empty(n, dtype=bool)
+        bad_count = 0
+        rho_min, rho_max = np.inf, -np.inf
+        for start in range(0, n, chunk_size):
+            block = slice(start, min(start + chunk_size, n))
+            out, mask, rho, bad = clamp_with_profile(
+                pred[block], {'samples_local': sl[block], 'coords': coords[block]},
+                profile, rho_limit=rho_limit, positive_value=positive_value)
+            result[block] = out
+            valid[block] = mask
+            if verbose:
+                bad_count += bad
+                rho_min = np.minimum(rho_min, rho.min())
+                rho_max = np.maximum(rho_max, rho.max())
+        if verbose:
+            print(f'[adaptive_rho_clamp {name}] bad={bad_count}/{n} '
+                  f'rho_limit={rho_limit:.3f} rho=[{rho_min:.3f},{rho_max:.3f}]')
+        print('[sdf_support_chunked_0113] name=', name, 'rows=', n,
+              'near=', n_near, 'chunk_size=', chunk_size,
+              'calibration_s=', f'{t1-t0:.3f}',
+              'clamp_s=', f'{perf_counter()-t1:.3f}', flush=True)
+        return result, valid
 
     def _inference_vals(self, curve_data, key, batch_size=None, transform=None):
         # use_batch: aim to divide data into batches to save GPU mem

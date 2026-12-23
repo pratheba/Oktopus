@@ -1105,6 +1105,12 @@ class CurveHandle():
                     original_stage_bytes += n_take * np.dtype(np.int64).itemsize * 2
                     original_stage_bytes += sum(np.asarray(v).nbytes for v in av_chunk.values())
                     original_stage_bytes += sum(np.asarray(v).nbytes for v in acc_chunk.values())
+                    # 0112 avoids constructing these legacy float64 arrays.
+                    if quiet_arg.get('_sdf_radius_only_0112', False):
+                        if 'points' not in acc_chunk:
+                            original_stage_bytes += n_take * 3 * 8
+                        if 'frame' not in acc_chunk:
+                            original_stage_bytes += n_take * 9 * 8
                     for kind, data, keep in (
                         ('avatar', av_chunk, puffer_avatar_keys),
                         ('accessory', acc_chunk, puffer_model_keys)):

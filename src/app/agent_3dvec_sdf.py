@@ -2101,6 +2101,9 @@ class AgentSDF(AgentBase):
                         'sdf_puffer_minimal_staging',
                         'sdf_snug_replay_0110',
                         'sdf_snug_replay_audit_0110',
+                        'sdf_radius_only_0112',
+                        'sdf_support_chunked_0113',
+                        'sdf_support_chunk_size_0113',
                         'sdf_puffer_direct_predictions_0053',
                         'sdf_projection_workers_0054',
                         'sdf_projection_cache_0054',
@@ -2699,6 +2702,17 @@ class AgentSDF(AgentBase):
                         raise ValueError('0036/0037 streaming supports only independent rigid boots: '
                                          + ', '.join(stream_reasons))
                 adapt_arg['dcsdd_compact_staging'] = compact_requested and not compact_reasons
+                # 0112: only SDF paths that consume model inputs, not accessory
+                # world geometry. Includes guarded independent rigid streaming.
+                adapt_arg['_sdf_radius_only_0112'] = bool(
+                    adapt_arg.get('sdf_radius_only_0112',
+                                  extraction_config.get('sdf_radius_only_0112', True))
+                    and (adapt_arg['_sdf_puffer_minimal_staging'] or direct_0053
+                         or adapt_arg['dcsdd_compact_staging'] or stream_requested)
+                    and not adapt_arg.get('use_adapt_control_field', False))
+                if adapt_arg['_sdf_radius_only_0112']:
+                    print('[sdf_radius_only_0112] name=', run_name,
+                          'enabled=True accessory_points_frames=False', flush=True)
                 if compact_requested:
                     print('[part_adapt compact staging]',
                           'enabled=', adapt_arg['dcsdd_compact_staging'],
@@ -2988,6 +3002,12 @@ class AgentSDF(AgentBase):
                 acc_vals_detail = acc_out["dist_detail"]
 
                 if bool(adapt_arg.get("use_accessory_support_clamp", False)):
+                    support_chunk_0113 = (int(adapt_arg.get(
+                        'sdf_support_chunk_size_0113', extraction_config.get(
+                            'sdf_support_chunk_size_0113', 262144)))
+                        if adapt_arg.get('sdf_support_chunked_0113',
+                                         extraction_config.get('sdf_support_chunked_0113', True))
+                        else None)
                     acc_vals, valid_support = self.clamp_pred_sdf_by_support(
                         acc_vals,
                         accessory_data,
@@ -2997,6 +3017,7 @@ class AgentSDF(AgentBase):
                         end_margin=float(adapt_arg.get("support_end_margin", 0.0)),
                         verbose=bool(adapt_arg.get("support_clamp_verbose", True)),
                         name=accessory_key,
+                        chunk_size=support_chunk_0113,
                     )
 
                     acc_vals_base, _ = self.clamp_pred_sdf_by_support(
@@ -3008,6 +3029,7 @@ class AgentSDF(AgentBase):
                         end_margin=float(adapt_arg.get("support_end_margin", 0.0)),
                         verbose=False,
                         name=accessory_key + "_base",
+                        chunk_size=support_chunk_0113,
                     )
 
                     if acc_vals_detail is not None:

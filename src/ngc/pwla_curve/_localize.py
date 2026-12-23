@@ -1589,6 +1589,11 @@ class _LocalizeMixin:
         # ------------------------------------------------------------
         if adapt_timer_0060 is not None:
             adapt_timer_0060.mark('wrap_table_preparation')
+        # 0112: only SDF consumers that explicitly discard accessory geometry
+        # may request radius-only interpolation. Keep stateful frame setup and
+        # the control-field path unchanged.
+        radius_only_0112 = (bool(adapt_arg.get('_sdf_radius_only_0112', False))
+                            and not use_adapt_control)
         if use_adapt_control:
             acc_ctrl = accessory_curve_handle.core.build_adapt_control_field(
                 acc_coords,
@@ -1606,7 +1611,11 @@ class _LocalizeMixin:
             }
             tangent_acc = acc_ctrl["x_radius"]
         else:
-            acc_intpl = accessory_curve_handle.core.interpolate(acc_coords)
+            if radius_only_0112:
+                acc_intpl = accessory_curve_handle.core.interpolate(
+                    acc_coords, points=False, frame=False)
+            else:
+                acc_intpl = accessory_curve_handle.core.interpolate(acc_coords)
             tangent_acc = accessory_curve_handle.core.calc_x_radius(acc_coords)
 
         if use_tgt_center:
@@ -1627,7 +1636,6 @@ class _LocalizeMixin:
             cu_tgt = np.zeros_like(acc_coords, dtype=np.float64)
             cv_tgt = np.zeros_like(acc_coords, dtype=np.float64)
 
-        F = acc_intpl["frame"]
         acc_radius = acc_intpl["radius"]
         acc_radius_y = acc_radius[:, 0]
         acc_radius_z = acc_radius[:, 1]
@@ -2445,8 +2453,13 @@ class _LocalizeMixin:
         accessory_data["rho_n"] = rho_n_acc
         accessory_data["rho"] = rho_acc
         accessory_data["radius"] = acc_radius
-        accessory_data["frame"] = acc_intpl["frame"]
-        accessory_data["points"] = acc_intpl["points"]
+        if radius_only_0112:
+            # Do not expose inherited avatar geometry as accessory geometry.
+            accessory_data.pop("frame", None)
+            accessory_data.pop("points", None)
+        else:
+            accessory_data["frame"] = acc_intpl["frame"]
+            accessory_data["points"] = acc_intpl["points"]
         accessory_data["x_radius"] = tangent_acc
 
         if adapt_timer_0060 is not None:
