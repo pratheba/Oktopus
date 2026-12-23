@@ -1831,7 +1831,8 @@ class AgentSDF(AgentBase):
                 wrap_arg['dcsdd_fast_bbox_marking'] = True
                 # 0048: optional conservative interval-ROI broad phase for
                 # the shared stream, with pre-inference exact-localizer audit.
-                for roi_key in ('sdf_candidate_safe_prune_0094',
+                for roi_key in ('sdf_localization_common',
+                                'sdf_candidate_safe_prune_0094',
                                 'sdf_candidate_safe_audit_0094',
                                 'sdf_candidate_interval_prune',
                                 'sdf_candidate_interval_audit',
@@ -2127,6 +2128,7 @@ class AgentSDF(AgentBase):
                         'sdf_prediction_scratch_dir_0056',
                         'sdf_prediction_zero_copy_write_0056',
                         'sdf_puffer_stop_after',
+                        'sdf_localization_common',
                         'sdf_candidate_safe_prune_0094',
                                 'sdf_candidate_safe_audit_0094',
                                 'sdf_candidate_interval_prune',
@@ -2625,7 +2627,8 @@ class AgentSDF(AgentBase):
                 # 0054a: forward projection controls to each puffer adaptation.
                 # Loading them into extraction_config alone does not activate
                 # caching/workers in localize_samples_adapt.
-                for roi_key in ('sdf_candidate_safe_prune_0094',
+                for roi_key in ('sdf_localization_common',
+                                'sdf_candidate_safe_prune_0094',
                                 'sdf_candidate_safe_audit_0094',
                                 'sdf_candidate_interval_prune',
                                 'sdf_candidate_interval_audit',

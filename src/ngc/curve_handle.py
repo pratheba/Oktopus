@@ -428,6 +428,26 @@ class CurveHandle():
         interval_prune = bool(adapt_arg.get('sdf_candidate_interval_prune', False))
         safe_prune_0094 = bool(adapt_arg.get('sdf_candidate_safe_prune_0094', False))
         safe_audit_0094 = bool(adapt_arg.get('sdf_candidate_safe_audit_0094', False))
+        common_localization = bool(adapt_arg.get('sdf_localization_common', False))
+        if common_localization and safe_prune_0094:
+            # Inherited preferences are not a request to change an existing
+            # broad-phase gate or enable an unverified dense localizer.
+            reasons = []
+            if not adapt_arg.get('dcsdd_bounded_filtering', False):
+                reasons.append('unbounded localization')
+            if adapt_arg.get('mode', 'direct') != 'direct':
+                reasons.append('non-direct adaptation')
+            if interval_prune or adapt_arg.get('sdf_candidate_piecewise_0057', False):
+                reasons.append('existing 0048/0057 pruning')
+            if adapt_arg.get('adapt_filter_use_src_interval', False):
+                reasons.append('existing source interval gate')
+            if not use_interval_projection or adapt_arg.get('_udf_seam_query_projection_outside', False):
+                reasons.append('nonstandard projection')
+            if reasons:
+                safe_prune_0094 = safe_audit_0094 = False
+                print('[sdf_candidate_safe_0094] skipped=' + ', '.join(reasons), flush=True)
+        if common_localization and not safe_prune_0094:
+            safe_audit_0094 = False
         if safe_audit_0094 and not safe_prune_0094:
             raise ValueError('0094 exact audit requires certified ROI pruning')
         if safe_prune_0094 and interval_prune:
@@ -516,6 +536,9 @@ class CurveHandle():
         bounded = bool(adapt_arg.get("dcsdd_bounded_filtering", False))
         if safe_prune_0094 and (not bounded or adapt_arg.get('mode', 'direct') != 'direct'):
             raise ValueError('0094 certified ROI requires bounded direct localization')
+        if (common_localization and adapt_arg.get('sdf_snug_replay_audit_0110', False)
+                and (not bounded or adapt_arg.get('_dcsdd_stream_callback') is not None)):
+            print('[sdf_snug_replay_0110] audit_skipped=requires bounded non-callback staging', flush=True)
         # 0103: the guarded combined callback handles independent direct
         # rigid and wrap mappings.  The ordinary bounded path stays rigid-only.
         # Other bounded users retain the previous rigid-only restriction.
@@ -1048,8 +1071,11 @@ class CurveHandle():
             adapt_arg.pop('_snug_replay_batches_0110', None)
             if adapt_arg.get('sdf_snug_replay_0110', False) and not replay_0110:
                 if adapt_arg.get('sdf_snug_replay_audit_0110', False):
-                    raise ValueError('0110 audit: unsupported staged snug configuration')
-                print('[sdf_snug_replay_0110] fallback=original_second_pass', flush=True)
+                    if not common_localization:
+                        raise ValueError('0110 audit: unsupported staged snug configuration')
+                    print('[sdf_snug_replay_0110] audit_skipped=unsupported staged snug configuration', flush=True)
+                if adapt_arg.get('auto_avatar_snug_field', False):
+                    print('[sdf_snug_replay_0110] fallback=original_second_pass', flush=True)
             replay_batches_0110 = []
             written = 0
             candidate_offset = 0

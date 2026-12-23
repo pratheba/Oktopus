@@ -72,14 +72,16 @@ overrides = data.setdefault('case_overrides', {})
 if case not in overrides:
     raise SystemExit(f'Missing SDF fixed profile {case!r}; apply your all-case DCSDD profiles first.')
 profile = overrides[case]
-if profile.get('sdf_snug_replay_0110', False):
-    # Keep the existing dense MC preview behavior for the new T-Rex profiles.
-    profile.update(sdf_candidate_safe_prune_0094=False,
-                   sdf_candidate_safe_audit_0094=False,
-                   sdf_snug_replay_0110=False,
-                   sdf_snug_replay_audit_0110=False,
-                   sdf_vectorize_wrap_0061=False,
-                   sdf_vectorize_wrap_audit_0061=False)
+# Common flags may come from defaults, not just this case's overrides.
+# MC remains the original non-bounded preview; do not activate 0094/0110.
+profile.update(sdf_candidate_safe_prune_0094=False,
+               sdf_candidate_safe_audit_0094=False,
+               sdf_snug_replay_0110=False,
+               sdf_snug_replay_audit_0110=False,
+               sdf_vectorize_wrap_audit_0061=False)
+# Preserve the old Oktopus-specific vectorized wrap setting, but do not
+# turn on this new inherited default for previously unoptimized MC cases.
+profile.setdefault('sdf_vectorize_wrap_0061', False)
 profile.update({
     'surface_extraction': 'mc',
     'dcsdd_methods': [],
@@ -92,6 +94,16 @@ profile.update({
     'sdf_puffer_minimal_staging': False,
     'sdf_puffer_direct_predictions_0053': False,
     'sdf_stream_combined_wrap': False,
+    'sdf_candidate_interval_prune': False,
+    'sdf_candidate_interval_audit': False,
+    'sdf_candidate_piecewise_0057': False,
+    'sdf_localize_sphere_0058': False,
+    'sdf_localize_sphere_audit_0058': False,
+    'sdf_localize_reuse_0059': False,
+    'sdf_localize_reuse_audit_0059': False,
+    'sdf_projection_grid_0062': False,
+    'sdf_projection_grid_audit_0062': False,
+    'sdf_projection_bound_query_0062': False,
 })
 with open(dst, 'w', encoding='utf-8') as fp:
     yaml.safe_dump(data, fp, sort_keys=False)
@@ -112,12 +124,14 @@ src, dst, case = sys.argv[1:]
 with open(src) as fp:
     data = yaml.safe_load(fp)
 profile = data['case_overrides'][case]
-for flag in ('sdf_candidate_safe_prune_0094', 'sdf_vectorize_wrap_0061', 'sdf_snug_replay_0110'):
-    if not profile.get(flag):
-        raise SystemExit('Localization audit requires enabled ' + flag)
-profile.update(sdf_candidate_safe_audit_0094=True,
-               sdf_vectorize_wrap_audit_0061=True,
-               sdf_snug_replay_audit_0110=True)
+effective = {**data.get('defaults', {}), **profile}
+for flag, audit in (
+        ('sdf_candidate_safe_prune_0094', 'sdf_candidate_safe_audit_0094'),
+        ('sdf_vectorize_wrap_0061', 'sdf_vectorize_wrap_audit_0061'),
+        ('sdf_snug_replay_0110', 'sdf_snug_replay_audit_0110')):
+    profile[audit] = bool(effective.get(flag, False))
+    if not profile[audit]:
+        print('[SDF localization audit] skipped disabled ' + flag, file=sys.stderr)
 with open(dst, 'w') as fp:
     yaml.safe_dump(data, fp, sort_keys=False)
 PY_AUDIT
