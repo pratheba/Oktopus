@@ -48,15 +48,14 @@ adaptations:
   name: body
 
 
-
 - target_key: trex_13_v2|front_r_leg
-  accessory_key: puffer_3_v1|l_arm
+  accessory_key: puffer_3_v1|r_arm
   mode: direct
-  cache_as: trex_puffer_front_r_leg
-  src_0: 0.0
-  src_1: 0.9
+  cache_as: trex_puffer_front_r_leg_1
+  src_0: 0.05
+  src_1: 0.4
   tgt_0: 0.2
-  tgt_1: 0.9
+  tgt_1: 0.6
   scale: 0.9
   rot_deg: 0.0
   wrap_radius: true
@@ -74,6 +73,7 @@ adaptations:
   snug_smooth_theta: 0.75
   snug_debug: true
   accessory_offset_mode: none
+  blend_group: r_leg
   use_soft_snug: true
   local_offset_strength: 0.15
   local_offset_band: 0.03
@@ -82,59 +82,20 @@ adaptations:
   hard_clearance: 1.0e-05
   avatar_clearance: 1.0e-05
   cut_avatar: false
-  name: front_r_leg
+  name: front_r_leg_1
 
-- target_key: trex_13_v2|front_l_leg
-  accessory_key: puffer_3_v1|l_arm
+- target_key: trex_13_v2|front_r_leg
+  accessory_key: puffer_3_v1|r_arm
   mode: direct
-  cache_as: trex_puffer_front_l_leg_1
-  src_0: 0.0
-  src_1: 0.6
-  tgt_0: 0.4
-  tgt_1: 0.8
-  scale: 0.9
-  rot_deg: 0.0
-  wrap_radius: true
-  rigid_radius: false
-  blend_group: l_leg
-  mesh_blend_delta: 0.005
-  auto_avatar_snug_field: true
-  snug_field_n_s: 12
-  snug_field_n_theta: 48
-  snug_surface_band: 0.01
-  snug_target_gap: 0.05
-  snug_gain: 2.0
-  snug_min_scale: 0.8
-  snug_max_scale: 1.4
-  snug_min_count: 6
-  snug_smooth_s: 0.75
-  snug_smooth_theta: 0.75
-  snug_debug: true
-  accessory_offset_mode: local
-  use_soft_snug: true
-  local_offset_strength: 0.15
-  local_offset_band: 0.03
-  local_offset_gate_sigma: 0.01
-  use_hard_avatar_clamp: true
-  hard_clearance: 1.0e-05
-  avatar_clearance: 1.0e-05
-  cut_avatar: false
-  name: front_l_leg_1
-
-- target_key: trex_13_v2|front_l_leg
-  accessory_key: puffer_3_v1|l_arm
-  mode: direct
-  cache_as: trex_puffer_front_l_leg_2
-  src_0: 0.6
-  src_1: 0.9
-  tgt_0: 0.5
+  cache_as: trex_puffer_front_r_leg_2
+  src_0: 0.38
+  src_1: 0.75
+  tgt_0: 0.7
   tgt_1: 0.9
   scale: 0.9
   rot_deg: 0.0
   wrap_radius: true
   rigid_radius: false
-  blend_group: l_leg
-  mesh_blend_delta: 0.005
   auto_avatar_snug_field: true
   snug_field_n_s: 12
   snug_field_n_theta: 48
@@ -147,7 +108,8 @@ adaptations:
   snug_smooth_s: 0.75
   snug_smooth_theta: 0.75
   snug_debug: true
-  accessory_offset_mode: local
+  blend_group: r_leg
+  accessory_offset_mode: none
   use_soft_snug: true
   local_offset_strength: 0.15
   local_offset_band: 0.03
@@ -156,7 +118,81 @@ adaptations:
   hard_clearance: 1.0e-05
   avatar_clearance: 1.0e-05
   cut_avatar: false
-  name: front_l_leg_2
+  name: front_r_leg_2
+
+#- target_key: trex_13_v2|front_l_leg
+#  accessory_key: puffer_3_v1|l_arm
+#  mode: direct
+#  cache_as: trex_puffer_front_l_leg_1
+#  src_0: 0.0
+#  src_1: 0.6
+#  tgt_0: 0.4
+#  tgt_1: 0.8
+#  scale: 0.9
+#  rot_deg: 0.0
+#  wrap_radius: true
+#  rigid_radius: false
+#  blend_group: l_leg
+#  mesh_blend_delta: 0.005
+#  auto_avatar_snug_field: true
+#  snug_field_n_s: 12
+#  snug_field_n_theta: 48
+#  snug_surface_band: 0.01
+#  snug_target_gap: 0.05
+#  snug_gain: 2.0
+#  snug_min_scale: 0.8
+#  snug_max_scale: 1.4
+#  snug_min_count: 6
+#  snug_smooth_s: 0.75
+#  snug_smooth_theta: 0.75
+#  snug_debug: true
+#  accessory_offset_mode: local
+#  use_soft_snug: true
+#  local_offset_strength: 0.15
+#  local_offset_band: 0.03
+#  local_offset_gate_sigma: 0.01
+#  use_hard_avatar_clamp: true
+#  hard_clearance: 1.0e-05
+#  avatar_clearance: 1.0e-05
+#  cut_avatar: false
+#  name: front_l_leg_1
+#
+#- target_key: trex_13_v2|front_l_leg
+#  accessory_key: puffer_3_v1|l_arm
+#  mode: direct
+#  cache_as: trex_puffer_front_l_leg_2
+#  src_0: 0.6
+#  src_1: 0.9
+#  tgt_0: 0.5
+#  tgt_1: 0.9
+#  scale: 0.9
+#  rot_deg: 0.0
+#  wrap_radius: true
+#  rigid_radius: false
+#  blend_group: l_leg
+#  mesh_blend_delta: 0.005
+#  auto_avatar_snug_field: true
+#  snug_field_n_s: 12
+#  snug_field_n_theta: 48
+#  snug_surface_band: 0.01
+#  snug_target_gap: 0.05
+#  snug_gain: 2.0
+#  snug_min_scale: 0.8
+#  snug_max_scale: 1.4
+#  snug_min_count: 6
+#  snug_smooth_s: 0.75
+#  snug_smooth_theta: 0.75
+#  snug_debug: true
+#  accessory_offset_mode: local
+#  use_soft_snug: true
+#  local_offset_strength: 0.15
+#  local_offset_band: 0.03
+#  local_offset_gate_sigma: 0.01
+#  use_hard_avatar_clamp: true
+#  hard_clearance: 1.0e-05
+#  avatar_clearance: 1.0e-05
+#  cut_avatar: false
+#  name: front_l_leg_2
 
 root_leaves:
   output_mode: separate_parts
@@ -164,14 +200,14 @@ root_leaves:
   parts:
     body:
       adaptation_name: body
-    front_l_leg:
-      blend_group: l_leg
-      attach_to: body
     front_r_leg:
-      adaptation_name: front_r_leg
+      blend_group: r_leg
       attach_to: body
+    #front_l_leg:
+    #  blend_group: l_leg
+    #  attach_to: body
 blend_groups:
-  l_leg:
+  r_leg:
     seam_optimization:
       enabled: true
       optimize_radius: true
@@ -182,14 +218,14 @@ blend_groups:
       max_position_change: 0.05
       transition_fraction: 0.2
       position_sample_window: 0.025
-  r_leg:
-    seam_optimization:
-      enabled: false
-      optimize_radius: true
-      optimize_position: true
-      radius_mode: anisotropic
-      max_radius_change: 0.2
-      max_anisotropic_change: 0.15
-      max_position_change: 0.05
-      transition_fraction: 0.2
-      position_sample_window: 0.025
+#  l_leg:
+#    seam_optimization:
+#      enabled: true
+#      optimize_radius: true
+#      optimize_position: true
+#      radius_mode: anisotropic
+#      max_radius_change: 0.2
+#      max_anisotropic_change: 0.15
+#      max_position_change: 0.05
+#      transition_fraction: 0.2
+#      position_sample_window: 0.025
