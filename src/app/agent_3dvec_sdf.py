@@ -2424,9 +2424,26 @@ class AgentSDF(AgentBase):
             root_leaf_plan is None or root_leaf_plan.export_legacy_combined
             or fused_exterior_0087
         ) if combine_adaptations else False
-        if needs_global_union and getattr(mc_grid, 'geometry_only', False):
+        # 0114: optional durable corrected fields, with the same final crop and
+        # scalar min union as 0087. Only the sparse root/leaf Ours path qualifies.
+        journal_0114 = None
+        if os.environ.get('SDF_CHECKPOINT_FUSION_0114', '0') == '1':
+            if not (puffer_sparse and fused_exterior_0087 and root_leaf_plan is not None
+                    and requested_extractor == 'ours' and combine_adaptations
+                    and getattr(mc_grid, 'memmap_dir', None)
+                    and not root_leaf_plan.export_legacy_combined
+                    and not puffer_stop_after
+                    and float(mc_grid.grid_config['level']) == 0.
+                    and float(extraction_config.get('level', 0.)) == 0.):
+                raise ValueError('0114 requires sparse root/leaf fused Ours, level=0, disk scratch, no partial benchmark')
+            from app.sdf_checkpoint_0114 import FinishedFields
+            journal_0114 = FinishedFields.create(output_folder, mc_grid, root_leaf_plan,
+                                                 extraction_config, out_name)
+        if journal_0114 is None and needs_global_union and getattr(mc_grid, 'geometry_only', False):
             raise RuntimeError('Combined legacy SDF needs a non-geometry-only MCGrid')
-        if needs_global_union or (
+        if journal_0114 is not None:
+            print('[sdf_checkpoint_0114] skipping global accumulator initialization', flush=True)
+        elif needs_global_union or (
             not getattr(mc_grid, '_deferred_initialization', False)
             and not getattr(mc_grid, 'geometry_only', False)
         ):
@@ -3374,6 +3391,10 @@ class AgentSDF(AgentBase):
                     root_leaf_plan is not None
                     and part_group in ("none", "", "false")
                 )
+                if journal_0114 is not None and rig_single_part:
+                    # Commit BEFORE native contouring: a crash here is recoverable.
+                    journal_0114.record(root_leaf_plan.item_to_part[item_index],
+                                        kidx, vals_final)
                 if export_individual_meshes or rig_single_part:
                     mesh_t0 = time()
                     # Do not fall back to allocating a second full RAM grid.
@@ -3494,6 +3515,8 @@ class AgentSDF(AgentBase):
                             part_name = root_leaf_plan.group_to_part[blend_group]
                             if part_name in rig_part_meshes:
                                 raise RuntimeError('Duplicate root/leaf part: ' + part_name)
+                            if journal_0114 is not None:
+                                journal_0114.record(part_name, group.indices, group.values)
                             _step = float(mc_grid.grid_config['step'])
                             part_grid, starts, side = crop_final_piece(
                                 mc_grid, group.indices, group.values,
@@ -3509,7 +3532,7 @@ class AgentSDF(AgentBase):
                                   'part=', part_name, 'crop=', side,
                                   'start=', starts.tolist(),
                                   'faces=', len(part_mesh.faces), flush=True)
-                            if fused_exterior_0087:
+                            if fused_exterior_0087 and journal_0114 is None:
                                 merged = merge_sparse_field_min(
                                     mc_grid, group.indices, group.values,
                                     batch_size=batch_size,
@@ -3646,7 +3669,10 @@ class AgentSDF(AgentBase):
                         del new_local, overlap_local, group_empty_local
                         del group_vals, group_empty, group
                     else:
-                        if puffer_sparse and fused_exterior_0087:
+                        if journal_0114 is not None:
+                            # The exact singleton field was already committed.
+                            pass
+                        elif puffer_sparse and fused_exterior_0087:
                             merged = merge_sparse_field_min(
                                 mc_grid, kidx, vals_final, batch_size=batch_size)
                             print('[sdf fused 0087] single=',
@@ -3741,7 +3767,12 @@ class AgentSDF(AgentBase):
                       'global Boolean union deliberately skipped')
                 return
 
-        valid_final = int(np.sum(~mc_grid.empty_marks))
+        if journal_0114 is not None:
+            mc_grid, valid_final = journal_0114.compose(
+                mc_grid, band=self._dcsdd_band(float(mc_grid.grid_config['step']), extraction_config),
+                bounds_fn=self._crop_cube_bounds)
+        else:
+            valid_final = int(np.sum(~mc_grid.empty_marks))
         if valid_final == 0:
             raise RuntimeError(
                 "Final adaptation SDF grid is empty. No accessory samples were "
@@ -3749,6 +3780,8 @@ class AgentSDF(AgentBase):
             )
 
         combined_extraction_config = dict(extraction_config)
+        if journal_0114 is not None:
+            combined_extraction_config['dcsdd_crop_grid'] = False
         if hasattr(self, "run_all_reconstructions"):
             combined_extraction_config["dcsdd_output_pattern"] = (
                 f"combined_{{method}}_{out_name}.ply"

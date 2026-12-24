@@ -42,7 +42,8 @@ class NegativeVoxelBounds:
         return self.lo.copy(), self.hi.copy()
 
 
-def make_crop_grid(global_grid, starts, side, *, max_ram_samples=100_000_000):
+def make_crop_grid(global_grid, starts, side, *, max_ram_samples=100_000_000,
+                   defer_disk_fill=False):
     """Return a real MCGrid with identical world-space voxel spacing.
 
     Use ordinary RAM for a modest crop, avoiding slow random Lustre memmap
@@ -66,7 +67,8 @@ def make_crop_grid(global_grid, starts, side, *, max_ram_samples=100_000_000):
     memmap_dir = getattr(global_grid, 'memmap_dir', None) if side ** 3 > max_ram_samples else None
     grid = MCGrid({'reso': side - 1, 'size': size,
                    'level': global_grid.grid_config['level'],
-                   'memmap_dir': memmap_dir})
+                   'memmap_dir': memmap_dir,
+                   'defer_initial_fill': bool(memmap_dir and defer_disk_fill)})
     grid.grid_config['origin'] = origin + starts * step
     grid.grid_config['step'] = step
     grid.crop_start_global = starts.copy()
