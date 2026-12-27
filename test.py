@@ -74,6 +74,12 @@ def start_test(opt):
     }
 
     t0 = time()
+    if selected_agent == 'udf':
+        from app.udf_stream_prepass import settings
+        stream, _, _ = settings()
+        if stream:
+            # The direct UDF path only needs the grid coordinate transform.
+            grid_config.update(geometry_only=True, memmap_dir=os.environ.get('SCRATCH_DIR') or 'logs')
     mc_grid = MCGrid(grid_config)
 #    shape_name = 'boots'
 #

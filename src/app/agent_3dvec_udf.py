@@ -544,10 +544,12 @@ class AgentUDF(AgentBase):
                         sampling_depth=int(sampling_depth))
         cur = 0
         while cur <= int(max_depth):
+            print(f"[dmudf stage] subdivide depth={cur}/{max_depth}", flush=True)
             cen = octree.centroids_of_new_nodes().astype(_np.float32)
             cu, cg = query_udf_and_grad(udf_grad_func, cen, batch_size)
             octree.adaptive_subdivide(cu, cg, subdivide_threshold)
             cur += 1
+        print("[dmudf stage] sample grid", flush=True)
         gi, gc = octree.get_samples_of_new_nodes()
         gu, gg = query_udf_and_grad(udf_grad_func, gc.astype(_np.float32), batch_size)
         octree.set_new_grid_data(gi, gu, gg)
@@ -565,7 +567,9 @@ class AgentUDF(AgentBase):
               "pu_pct[0,1,5,25,50,95]=",
               [round(float(x), 6) for x in pct])
         octree.set_grid_validity(idx, pv)
+        print("[dmudf stage] batch solve", flush=True)
         octree.batch_solve(float(sample_threshold), 1.0, 1.0, 0.15, 0.08)
+        print("[dmudf stage] generate mesh", flush=True)
         octree.generate_mesh()
         print("[dmudf loop] pre-triangulate mesh_v=", len(octree.mesh_v),
               "mesh_f=", len(octree.mesh_f))
@@ -928,35 +932,70 @@ class AgentUDF(AgentBase):
             # One regular-grid pass is retained only to obtain a finite support
             # cloud for diagnostics and for selecting the extraction bbox.  Its
             # UDF grid is never used by DualMesh-UDF.
-            support_grid = utils.create_grid_like(mc_grid)
-            support_grid.clear_grid()
-            accessory_data, avatar_data, kidx, _inside = (
-                avatar_curve.filter_grid_adapt(support_grid, adapt_arg)
-            )
-            # The near-surface prepass determines the DualMesh extraction bbox.
-            # It must use the same seam-warped queries as the oracle itself.
-            if adapt_arg.get("_seam_corrections"):
-                accessory_data = warp_accessory_queries(
-                    accessory_data, avatar_data, adapt_arg["_seam_corrections"], adapt_arg
+            from app.udf_stream_prepass import settings, SupportClouds
+            stream, prepass_res, prepass_batch = settings()
+            if stream:
+                if bool(adapt_arg.get('rigid_radius', False)) == bool(adapt_arg.get('wrap_radius', False)):
+                    raise ValueError('UDF streamed prepass requires exactly one of rigid_radius or wrap_radius; use UDF_STREAM_PREPASS_0115=0 for other modes')
+                # Reuse the guarded bounded localization iterator. Its callback
+                # receives avatar records as well as accessory records.
+                from utils import MCGrid
+                support_grid = MCGrid(dict(reso=prepass_res or int(mc_grid.reso),
+                    size=mc_grid.size, level=mc_grid.grid_config['level'],
+                    geometry_only=True, memmap_dir=os.environ.get('SCRATCH_DIR') or 'logs'))
+                stream_arg = dict(adapt_arg)
+                stream_arg.update(dcsdd_bounded_filtering=True,
+                                  sdf_stream_combined_wrap=True,
+                                  dcsdd_filter_batch_size=prepass_batch)
+                print('[udf prepass 0115] resolution=', support_grid.reso,
+                      'nominal_extraction_resolution=', mc_grid.reso,
+                      'batch=', prepass_batch, flush=True)
+                prefix = f"{item_index}_{accessory_key.replace('|', '_').replace('/', '_')}"
+                with SupportClouds(op.join(output_folder, 'udf_debug'), prefix, config) as clouds:
+                    def consume(acc, indices, av):
+                        if adapt_arg.get('_seam_corrections'):
+                            acc = warp_accessory_queries(acc, av, adapt_arg['_seam_corrections'], adapt_arg)
+                        # Only dist is retained; no whole-part output or input arrays.
+                        pred = self._inference_full_vals(acc, accessory_key, batch_size=batch_size)
+                        clouds.add(support_grid.idx2pts(indices), pred['dist'])
+                    stream_arg['_dcsdd_stream_callback'] = consume
+                    avatar_curve.filter_grid_adapt(support_grid, stream_arg)
+                    domain_center, domain_half = clouds.finish()
+                    del stream_arg['_dcsdd_stream_callback'], consume
+                del support_grid, stream_arg, clouds
+            else:
+                support_grid = utils.create_grid_like(mc_grid)
+                support_grid.clear_grid()
+                accessory_data, avatar_data, kidx, _inside = (
+                    avatar_curve.filter_grid_adapt(support_grid, adapt_arg)
                 )
-            prepass = self._inference_full_vals(
-                accessory_data,
-                accessory_key,
-                batch_size=batch_size,
-            )
-            prepass_udf = self._udf_clamp(prepass["dist"])
-            support_world = np.asarray(
-                mc_grid.idx2pts(kidx), dtype=np.float64
-            ).reshape(-1, 3)
+                # The near-surface prepass determines the DualMesh extraction bbox.
+                # It must use the same seam-warped queries as the oracle itself.
+                if adapt_arg.get("_seam_corrections"):
+                    accessory_data = warp_accessory_queries(
+                        accessory_data, avatar_data, adapt_arg["_seam_corrections"], adapt_arg
+                    )
+                prepass = self._inference_full_vals(
+                    accessory_data,
+                    accessory_key,
+                    batch_size=batch_size,
+                )
+                prepass_udf = self._udf_clamp(prepass["dist"])
+                support_world = np.asarray(
+                    mc_grid.idx2pts(kidx), dtype=np.float64
+                ).reshape(-1, 3)
 
-            domain_center, domain_half = self._export_prepass_and_choose_domain(
-                world_points=support_world,
-                udf_values=prepass_udf,
-                output_folder=output_folder,
-                item_index=item_index,
-                accessory_key=accessory_key,
-                config=config,
-            )
+                domain_center, domain_half = self._export_prepass_and_choose_domain(
+                    world_points=support_world,
+                    udf_values=prepass_udf,
+                    output_folder=output_folder,
+                    item_index=item_index,
+                    accessory_key=accessory_key,
+                    config=config,
+                )
+                # Prepass arrays have no further consumers after domain selection.
+                del support_grid, accessory_data, avatar_data, kidx, _inside
+                del prepass, prepass_udf, support_world
 
             oracle_arg = dict(adapt_arg)
             oracle_arg["adapt_debug_counts"] = False

@@ -8,6 +8,7 @@ Existing UDF-only runs without provenance remain usable after mesh/band checks.
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -18,6 +19,7 @@ STAMP = 'udf_only_consensus_provenance.json'
 # Cache validity depends on code too, not just YAML/model settings.
 EVIDENCE_SOURCE_FILES = (
     'src/app/agent_3dvec_udf.py',
+    'src/app/udf_stream_prepass.py',
     'src/app/seam_optimization.py',
     'src/ngc/pwla_curve/_localize.py',
     'src/ngc/pwla_curve/_core.py',
@@ -38,6 +40,9 @@ def signature(args):
         'model_config_sha256': digest(args.config),
         'checkpoint': args.checkpoint,
         'resolution': int(args.resolution),
+        'stream_prepass_0115': os.environ.get('UDF_STREAM_PREPASS_0115', '0'),
+        'prepass_resolution': int(os.environ.get('UDF_PREPASS_RESOLUTION') or args.resolution),
+        'prepass_batch_size': int(os.environ.get('UDF_PREPASS_BATCH_SIZE', '32768')),
         'shape': args.shape,
         'evidence_code_sha256': {
             name: digest(Path(__file__).resolve().parents[1] / name)
