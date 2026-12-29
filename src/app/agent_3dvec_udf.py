@@ -9,6 +9,7 @@ import trimesh
 import app_utils_3dvec as utils
 from agent_3dvec_base import AgentBase
 from seam_optimization import build_seam_plan, warp_accessory_queries
+from shared_deformation_0117 import BINDING, bind_items, binding_for_sdf, seam_plan_from_items, configure_query, enabled as shared_deformation_enabled
 from snug_field_io import (
     load_shared_snug_field,
     resolve_shared_snug_field_path,
@@ -131,7 +132,27 @@ class AgentUDF(AgentBase):
                 f"{type(raw).__name__}."
             )
 
-        return self._expand_adaptations(items), extraction_config
+        items = self._expand_adaptations(items)
+        if not shared_deformation_enabled(raw):
+            # Keep the original manual snug path and independent seam fitting.
+            # Do not consume a stale binding from a previously generated YAML.
+            extraction_config.pop(BINDING, None)
+            return items, extraction_config
+        groups = raw.get('blend_groups', {}) if isinstance(raw, dict) else {}
+        binding = raw.get(BINDING) if isinstance(raw, dict) else None
+        source = os.environ.get('UDF_SDF_SHAPE_DIR')
+        if source:
+            selected = binding_for_sdf(source, items, groups, config=raw)
+            if binding is not None and binding != selected:
+                raise ValueError('UDF_SDF_SHAPE_DIR conflicts with the generated UDF configuration')
+            binding = selected
+        if not binding:
+            raise ValueError('UDF requires SDF snug fields and seam metadata in aligned mode. '
+                             'Use the paired launcher or set UDF_SDF_SHAPE_DIR to '
+                             'the completed SDF shape folder. Disable 0117 for legacy runs.')
+        extraction_config[BINDING] = binding
+        items = bind_items(binding, items, groups)
+        return items, extraction_config
 
     def _extraction_config_for_item(self, base_config, item):
         config = dict(base_config)
@@ -833,8 +854,12 @@ class AgentUDF(AgentBase):
         raw_config = utils.load_yaml_file(arg["adapt_file"])
         groups = raw_config.get("blend_groups", {}) if isinstance(raw_config, dict) else {}
         apply_seam_warp = bool(extraction_config.get("udf_apply_seam_warp", True))
-        seam_plan = (build_seam_plan(adaptation_items, groups, self.curve_from_key)
-                     if apply_seam_warp else {})
+        seam_plan = seam_plan_from_items(adaptation_items)
+        if seam_plan is None:
+            seam_plan = (build_seam_plan(adaptation_items, groups, self.curve_from_key)
+                         if apply_seam_warp else {})
+        elif not apply_seam_warp and seam_plan:
+            raise ValueError('Cannot disable SDF-recorded seam warp in aligned UDF')
         if groups and not apply_seam_warp:
             print("[udf-only seam] WARNING: group query seam warp disabled")
         print(f"[udf-only seam] enabled={apply_seam_warp} "
@@ -886,7 +911,7 @@ class AgentUDF(AgentBase):
             # UDF cannot safely derive this field from unsigned avatar
             # distances. It may reuse the exact signed-SDF field. This is
             # fully opt-in, so the existing no-snug path stays unchanged.
-            shared_snug_spec = adapt_arg.get("shared_snug_field", None)
+            shared_snug_spec = configure_query(adapt_arg, item)
             if shared_snug_spec:
                 shared_snug_path = resolve_shared_snug_field_path(
                     str(shared_snug_spec),
@@ -904,7 +929,7 @@ class AgentUDF(AgentBase):
                     shared_snug_path,
                     snug_field_stats(shared_snug_field),
                 )
-            elif bool(item.get("auto_avatar_snug_field", False)):
+            elif bool(adapt_arg.get("auto_avatar_snug_field", False)):
                 print(
                     f"[udf-only alignment WARNING] item={item_index} "
                     "SDF auto_avatar_snug_field is active, but "

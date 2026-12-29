@@ -84,21 +84,31 @@ PY
 IFS='|' read -r SHAPE FP <<< "$identity"
 SDF_DIR="inference/$MODEL_SIZE/$SDF_RUN/$SHAPE"
 MANIFEST="$SDF_DIR/root_leaves_ownership.json"
+UDF_YAML="$(mktemp "exp/train/manipulation/.udf_0117_${KEY}.XXXXXXXX.yaml")"
+trap 'rm -f -- "$UDF_YAML" "$UDF_YAML.previous"' EXIT
+# Preserve the legacy settings-key behavior (only use it if present).
+settings_args=()
+if "$PYTHON" - "$FIXED_UDF_YAML" "$KEY" <<'PY_SETTINGS'
+import sys, yaml
+raise SystemExit(0 if sys.argv[2] in yaml.safe_load(open(sys.argv[1])).get('case_overrides', {}) else 1)
+PY_SETTINGS
+then settings_args=(--settings-key "$KEY"); fi
+builder_cmd=("$PYTHON" tools/build_split_manipulation.py --adaptations "$COMMON_YAML"
+    --fixed "$FIXED_UDF_YAML" --output "$UDF_YAML" "${settings_args[@]}" --print-info)
+
 
 if [[ -f "$MANIFEST" ]]; then
-  info=$("$PYTHON" tools/build_split_manipulation.py \
-    --case "$KEY" --stage udf --manifest "$MANIFEST" --print-info)
+  info=$("${builder_cmd[@]}" --manifest "$MANIFEST")
 elif [[ "$DRY_RUN" == 1 ]]; then
   echo "WARNING: No saved SDF manifest for dry-run: $MANIFEST" >&2
-  info=$("$PYTHON" tools/build_split_manipulation.py \
-    --case "$KEY" --stage udf --print-info)
+  info=$("${builder_cmd[@]}")
 else
   echo "ERROR: SDF manifest missing: $MANIFEST" >&2
   exit 2
 fi
 IFS='|' read -r BUILT_KEY BUILT_SHAPE BUILT_FILENAME BUILT_FP <<< "$info"
 [[ "$BUILT_KEY" == "$KEY" && "$BUILT_SHAPE" == "$SHAPE" && "$BUILT_FP" == "$FP" && \
-   "$BUILT_FILENAME" == "${KEY}_udf_optimization.yaml" ]] || {
+   "$BUILT_FILENAME" == "$(basename "$UDF_YAML")" ]] || {
   echo 'ERROR: generated UDF YAML does not match the selected adaptation YAML' >&2; exit 2
 }
 [[ -f "$UDF_YAML" ]] || { echo "Missing assembled UDF YAML: $UDF_YAML" >&2; exit 2; }
@@ -128,7 +138,7 @@ fi
 
 cmd=("$PYTHON" tools/udf_run_direct.py --sdf-run "$SDF_RUN"
      --out "$OUT" --shape "$SHAPE" --model-size "$MODEL_SIZE"
-     --yaml "${KEY}_udf_optimization.yaml" --config "$UDF_NETWORK_CONFIG"
+     --yaml "$(basename "$UDF_YAML")" --config "$UDF_NETWORK_CONFIG"
      --resolution "$RESOLUTION" --ckpt "$CHECKPOINT" --parts "$PARTS")
 [[ "$ALLOW_UNCALIBRATED_NONBODY" == 1 ]] && cmd+=(--allow-uncalibrated-nonbody)
 [[ "$SKIP_CONNECTED_CLEANUP" == 1 ]] && cmd+=(--skip-connected-cleanup)

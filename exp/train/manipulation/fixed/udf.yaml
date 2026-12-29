@@ -3,6 +3,8 @@
 # WARNING: 0092 includes a historical hardcoded SDF path; do not use that mode
 # for new runs. 0100 direct reads its source path from --sdf-run instead.
 defaults:
+  # Opt-in: use the same setting in both SDF and UDF fixed profiles.
+  sdf_udf_shared_deformation_0117: false
   udf_cut_auto_thresholds:
     enabled: false
   udf_cut_cleanup_boundary: false

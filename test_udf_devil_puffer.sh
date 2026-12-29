@@ -120,6 +120,10 @@ PY
 IFS='|' read -r SHAPE FP <<< "$identity"
 SDF_DIR="inference/$MODEL_SIZE/$SDF_RUN/$SHAPE"
 MANIFEST="$SDF_DIR/root_leaves_ownership.json"
+# Each invocation binds a different SDF run; never overwrite another job's YAML.
+UDF_COMBINED_YAML="$(mktemp "exp/train/manipulation/.udf_0117_${CASE}.XXXXXXXX.yaml")"
+trap 'rm -f -- "$UDF_COMBINED_YAML" "$UDF_COMBINED_YAML.previous"' EXIT
+
 UDF_ONLY_EXPECTED_ROOT="inference/$MODEL_SIZE/$UDF_ONLY_RUN/$SHAPE"
 UDF_ONLY_ROOT="${UDF_ONLY_ROOT:-$UDF_ONLY_EXPECTED_ROOT}"
 ROOTLEAF_DIR="inference/$MODEL_SIZE/$ROOTLEAF_RUN/$SHAPE/udf_root_leaf_multiband"

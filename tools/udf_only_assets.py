@@ -14,11 +14,16 @@ import sys
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src/app'))
+from shared_deformation_0117 import BINDING, validate_binding, enabled as shared_deformation_enabled
+
 BANDS = (0.01, 0.02, 0.03, 0.05)
 STAMP = 'udf_only_consensus_provenance.json'
 # Cache validity depends on code too, not just YAML/model settings.
 EVIDENCE_SOURCE_FILES = (
     'src/app/agent_3dvec_udf.py',
+    'src/app/shared_deformation_0117.py',
+    'src/app/snug_field_io.py',
     'src/app/udf_stream_prepass.py',
     'src/app/seam_optimization.py',
     'src/ngc/pwla_curve/_localize.py',
@@ -34,7 +39,14 @@ def digest(path):
 
 
 def signature(args):
+    data = yaml.safe_load(Path(args.combined_yaml).read_text())
+    binding = data.get(BINDING) if shared_deformation_enabled(data) else None
+    if shared_deformation_enabled(data) and binding is None:
+        raise ValueError('Aligned UDF evidence requires a completed SDF deformation binding')
+    if binding is not None:
+        validate_binding(binding, data['adaptations'], data.get('blend_groups', {}))
     return {
+        BINDING: binding,
         'common_sha256': digest(args.common_yaml),
         'combined_sha256': digest(args.combined_yaml),
         'model_config_sha256': digest(args.config),
@@ -103,7 +115,7 @@ def main(argv=None):
             print('[UDF-only assets] Provenance mismatch in: ' + ', '.join(differences), file=sys.stderr)
             return 5
     else:
-        if args.require_provenance:
+        if args.require_provenance or expected.get(BINDING):
             print('[UDF-only assets] Missing provenance; regenerate UDF-only evidence '
                   'after code changes.', file=sys.stderr)
             return 5

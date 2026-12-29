@@ -2,6 +2,8 @@
 # These are NOT per-part adaptations. Normally do not edit during fitting.
 # All original top-level SDF settings are preserved by defaults + case_overrides.
 defaults:
+  # Opt-in: use the same setting in both SDF and UDF fixed profiles.
+  sdf_udf_shared_deformation_0117: false
   surface_extraction: ours
   dcsdd_methods:
     - ours

@@ -31,6 +31,7 @@ from udf_cut_boundary_cleanup import (
     boundary_point_cloud,
     cleanup_cut_boundary,
 )
+from shared_deformation_0117 import BINDING, seam_plan_from_items, configure_query
 from snug_field_io import (
     load_shared_snug_field,
     resolve_shared_snug_field_path,
@@ -2181,7 +2182,7 @@ class AgentUDFCut(AgentUDF):
             )
             if apply_seam_warp and item_index in seam_plan:
                 adapt_arg['_seam_corrections'] = seam_plan[item_index]
-            shared_snug_spec = adapt_arg.get('shared_snug_field')
+            shared_snug_spec = configure_query(adapt_arg, item)
             if shared_snug_spec:
                 shared_path = resolve_shared_snug_field_path(
                     str(shared_snug_spec), root_path=root_path,
@@ -2601,7 +2602,7 @@ class AgentUDFCut(AgentUDF):
                 )
                 if apply_seam_warp and index in seam_plan:
                     adapt_arg['_seam_corrections'] = seam_plan[index]
-                snug = adapt_arg.get('shared_snug_field')
+                snug = configure_query(adapt_arg, item)
                 if snug:
                     snug_path = resolve_shared_snug_field_path(
                         str(snug), root_path=root_path, output_folder=output_folder,
@@ -2688,6 +2689,7 @@ class AgentUDFCut(AgentUDF):
             'status': 'EXPERIMENTAL_DIRECT_FUSED_UDF_0100',
             'method': 'new_adapted_learned_UDF_queries_on_fused_SDF_triangles',
             'source_fused_sdf': str(fused_file),
+            'shared_deformation_0117': extraction_config.get(BINDING),
             'source_face_count': int(n),
             'removed_valid_unsupported': int(remove.sum()),
             'supported': int(keep.sum()), 'unknown_retained': int(unknown.sum()),
@@ -2733,14 +2735,15 @@ class AgentUDFCut(AgentUDF):
         # Build the same per-blend-group seam corrections used by AgentSDF.
         # The UDF is a classifier/filter for the already adapted SDF surface,
         # so its query coordinates must receive the same radius/position warp.
-        seam_plan = build_seam_plan(
-            adaptation_items,
-            raw_config.get("blend_groups", {}) if isinstance(raw_config, dict) else {},
-            self.curve_from_key,
-        )
+        seam_plan = seam_plan_from_items(adaptation_items)
         apply_seam_warp = bool(
             extraction_config.get("udf_cut_apply_seam_warp", True)
         )
+        if seam_plan is None:
+            seam_plan = build_seam_plan(
+                adaptation_items, raw_config.get("blend_groups", {}), self.curve_from_key)
+        elif not apply_seam_warp and seam_plan:
+            raise ValueError('Cannot disable SDF-recorded seam warp in aligned UDF cutter')
         if not apply_seam_warp:
             print(
                 "[udf cut seam] query seam warp DISABLED; "
@@ -2911,7 +2914,7 @@ class AgentUDFCut(AgentUDF):
                 )
 
             shared_snug_path = None
-            shared_snug_spec = adapt_arg.get("shared_snug_field", None)
+            shared_snug_spec = configure_query(adapt_arg, item)
             if shared_snug_spec:
                 shared_snug_path = resolve_shared_snug_field_path(
                     str(shared_snug_spec),

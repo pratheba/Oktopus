@@ -30,6 +30,24 @@ MANIP = REPO / 'exp/train/manipulation'
 COMMON_DIR = MANIP / 'common'
 FIXED_DIR = MANIP / 'fixed'
 
+# Import only lightweight field I/O, not the model/agent package.
+sys.path.insert(0, str(REPO / 'src/app'))
+from shared_deformation_0117 import BINDING, SETTING, enabled, binding_for_sdf
+
+
+def bind_saved_deformation(data, manifest):
+    # Freeze the decision in the generated config when a YAML setting is
+    # present, and discard stale bindings for explicitly disabled runs.
+    if not enabled(data):
+        data.pop(BINDING, None)
+        return data
+    if manifest is not None:
+        binding = binding_for_sdf(manifest.parent, data['adaptations'], data.get('blend_groups', {}), config=data)
+        if binding is not None:
+            data[BINDING] = binding
+    return data
+
+
 
 def load_yaml(path: Path) -> dict:
     if not path.is_file():
@@ -132,10 +150,10 @@ def check_common(obj: dict) -> tuple[str, list[str], str]:
 
 
 def make_explicit(fixed_path: Path, common: dict, settings_key: str | None = None,
-                  *, strict_key: bool = True) -> dict:
+                  *, strict_key: bool = True, deformation_case: str | None = None) -> dict:
     """Merge files selected by their explicit paths, never by file names.
 
-    If --settings-key is omitted, only fixed defaults are used. A settings key
+    If --settings-key is omitted, only fixed defaults are used (except the explicitly named 0117 switch). A settings key
     is an explicit selection of a case_overrides entry, not a YAML filename.
     """
     fixed = load_yaml(fixed_path)
@@ -151,6 +169,15 @@ def make_explicit(fixed_path: Path, common: dict, settings_key: str | None = Non
     if not isinstance(overrides, dict):
         raise ValueError(f'Invalid settings override {settings_key!r} in {fixed_path}')
     result = {**copy.deepcopy(defaults), **copy.deepcopy(overrides)}
+    # Existing UDF launchers intentionally omit --settings-key. Permit only
+    # the new 0117 switch to be selected by their common case filename.
+    # Do NOT activate any of the historical case-specific UDF settings.
+    if settings_key is None and deformation_case is not None:
+        profile = case_overrides.get(deformation_case, {})
+        if isinstance(profile, dict) and SETTING in profile:
+            result[SETTING] = copy.deepcopy(profile[SETTING])
+    if SETTING in result:
+        enabled(result)  # validate even when no SDF manifest was supplied
     collisions = set(result) & set(common)
     if collisions:
         raise ValueError(f'Fixed settings must not override adaptation keys: {sorted(collisions)}')
@@ -255,7 +282,7 @@ def main() -> int:
     ap.add_argument('--fixed', type=Path, help='Exact fixed settings YAML path')
     ap.add_argument('--output', type=Path, help='Exact combined output YAML path')
     ap.add_argument('--settings-key', help='Optional exact key in fixed YAML case_overrides; '
-                    'omit to use defaults only (independent of file naming)')
+                    'omit to use defaults only, except a case-named 0117 switch')
     # Legacy interface for scripts and configurations that have not migrated.
     ap.add_argument('--case', help='LEGACY: case name looked up under common/')
     ap.add_argument('--stage', choices=['sdf', 'udf', 'both'], default=None,
@@ -285,9 +312,11 @@ def main() -> int:
             shape, parts, fp = check_common(common)
             if args.manifest:
                 check_manifest(args.manifest, fp, parts, shape, common=common)
-            data = make_explicit(args.fixed, common, args.settings_key)
+            data = make_explicit(args.fixed, common, args.settings_key,
+                                 deformation_case=args.adaptations.stem)
             if fingerprint(data['adaptations']) != fp:
                 raise ValueError('Combined adaptations differ from the selected input YAML')
+            bind_saved_deformation(data, args.manifest)
             write_if_changed(args.output, data)
             if args.print_info:
                 print(f'{args.adaptations.stem}|{shape}|{args.output.name}|{fp}')
@@ -301,7 +330,7 @@ def main() -> int:
                 if not args.manifest:
                     print('NOTE: for existing SDF runs pass --manifest before direct UDF cutting')
             return 0
-        except (ValueError, KeyError, yaml.YAMLError) as exc:
+        except (ValueError, KeyError, OSError, yaml.YAMLError) as exc:
             print(f'ERROR: {exc}', file=sys.stderr)
             return 2
 
@@ -323,6 +352,8 @@ def main() -> int:
             data = make_stage(stage, key, common)
             if fingerprint(data['adaptations']) != fp:
                 raise ValueError(f'{stage} generated adaptations differ from common!')
+            if stage == 'udf':
+                bind_saved_deformation(data, args.manifest)
             dst = output_path(key, stage)
             write_if_changed(dst, data)
             outputs[stage] = dst
@@ -337,7 +368,7 @@ def main() -> int:
             if stage_arg in ('udf', 'both') and not args.manifest:
                 print('  NOTE: for an existing SDF run, pass --manifest to verify fingerprint before UDF')
         return 0
-    except (ValueError, KeyError, yaml.YAMLError) as exc:
+    except (ValueError, KeyError, OSError, yaml.YAMLError) as exc:
         print(f'ERROR: {exc}', file=sys.stderr)
         return 2
 

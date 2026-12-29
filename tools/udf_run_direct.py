@@ -14,6 +14,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 YAMLS = ROOT / 'exp/train/manipulation'
+sys.path.insert(0, str(ROOT / 'src/app'))
+from shared_deformation_0117 import BINDING, binding_for_sdf, enabled as shared_deformation_enabled
 
 
 def paths_overlap(a, b):
@@ -129,6 +131,8 @@ def main():
     if Path(args.yaml).name != args.yaml or not config.is_file():
         ap.error('YAML must be an existing filename directly in exp/train/manipulation')
     udf_cfg = yaml.safe_load(config.read_text(encoding='utf-8'))
+    if not shared_deformation_enabled(udf_cfg):
+        udf_cfg.pop(BINDING, None)
     sdf = ROOT / 'inference' / args.model_size / args.sdf_run / args.shape
     dest = ROOT / 'inference' / args.model_size / args.out / args.shape
     protected = (sdf, args.udf_only_root, args.reuse_consistency)
@@ -146,6 +150,21 @@ def main():
                 ap.error(f'Required SDF/model input missing: {path}')
         if not (sdf / 'riggable_parts').is_dir():
             ap.error(f'Missing SDF riggable_parts: {sdf / "riggable_parts"}')
+    if not args.dry_run:
+        try:
+            binding = binding_for_sdf(sdf, udf_cfg['adaptations'], udf_cfg.get('blend_groups', {}), config=udf_cfg)
+            if udf_cfg.get(BINDING) and udf_cfg[BINDING] != binding:
+                raise ValueError('Combined UDF YAML belongs to a different or changed SDF run; rebuild it')
+            if binding is not None:
+                udf_cfg[BINDING] = binding
+            if args.udf_only_root is not None:
+                import json
+                stamp = args.udf_only_root / 'udf_only_consensus_provenance.json'
+                if (stamp.is_file() and json.loads(stamp.read_text()).get(BINDING) != binding
+                        or binding is not None and not stamp.is_file()):
+                    raise ValueError('UDF-only evidence has a different SDF deformation binding; regenerate it')
+        except (ValueError, KeyError, OSError) as exc:
+            ap.error(str(exc))
     if args.reuse_consistency is not None:
         import json
         prior_report_file = args.reuse_consistency.parent / 'report.json'
@@ -155,6 +174,8 @@ def main():
         prior_source = prior_report.get('source_fused_sdf')
         if not prior_source or Path(prior_source).resolve() != (sdf / 'riggable_fused_sdf_exterior.ply').resolve():
             ap.error('Reused 0100 consistency was generated for a different SDF source')
+        if prior_report.get('shared_deformation_0117') != udf_cfg.get(BINDING):
+            ap.error('Reused 0100 consistency has a different SDF deformation binding')
     if args.udf_run:
         print('[udf direct fused 0107] --udf-run is deprecated and ignored; '
               'no saved 0092 evidence is read')

@@ -12,6 +12,7 @@ for p in ('src', 'src/app', 'SDF', 'UDF'):
 from app.agent_3dvec_sdf_dc import AgentSDFDC
 from app.root_leaf_combination import RootLeafPlan, export_root_leaf_scene
 from app.sdf_checkpoint_0114 import FinishedFields
+from shared_deformation_0117 import restore_for_resume
 from app.sdf_puffer_sparse_groups import crop_final_piece
 from app.sdf_fused_report_0087 import fused_surface_report
 from utils.mc_utils import MCGrid
@@ -30,6 +31,8 @@ def main():
     m = journal.manifest
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=False)
+    deformation = (restore_for_resume(m['shared_deformation_0117'], output)
+                   if m.get('shared_deformation_0117') else None)
     cfg = dict(m['config'], output_folder=str(output), dcsdd_crop_grid=False)
     if args.dcsdd_repo:
         cfg['dcsdd_repo'] = args.dcsdd_repo
@@ -70,6 +73,8 @@ def main():
     report.update(mode='scalar_sdf_min_union', source_parts=list(plan.part_names),
                   udf_applied=False, fused_file=str(path))
     (output / 'riggable_fused_sdf_exterior_report.json').write_text(json.dumps(report, indent=2))
+    if deformation is not None:
+        deformation.finish(root_parts=True, fused=True)
     print('[sdf_checkpoint_0114] recovered', path, flush=True)
 
 
