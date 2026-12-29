@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Oktopus MC preview / DCSDD final runner. Migrated from test_dc_armadillo3_puffer.sh.
-# Edit only common/dec21_adapt_armadillo3_puffer.yaml for geometry; this launcher regenerates flat YAMLs.
+# Edit only common/dec20_adapt_armadillo3_puffer.yaml for geometry; this launcher regenerates flat YAMLs.
 # Default: MC preview at r128. Final: EXTRACTOR=ours bash test_dc_armadillo3_puffer.sh
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -14,7 +14,7 @@ SDF_COMBINED_YAML="exp/train/manipulation/sdf/${CASE}_sdf_optimization.yaml"
 SDF_SETTINGS_KEY="$CASE"
 SDF_NETWORK_CONFIG="config/config_grid_b13d3_armadillo3_puffer.yaml"
 
-EXTRACTOR="${EXTRACTOR:-mc}"
+EXTRACTOR="${EXTRACTOR:-ours}"
 case "$EXTRACTOR" in
   mc)
     RESOLUTION="${RESOLUTION:-128}"
@@ -23,7 +23,7 @@ case "$EXTRACTOR" in
     OUT="adapt_armadillo3_puffer_mc_r${RESOLUTION}"
     ;;
   ours)
-    RESOLUTION="${RESOLUTION:-128}"
+    RESOLUTION="${RESOLUTION:-1024}"
     EXPECT_FUSED=1
     OUT="adapt_armadillo3_puffer_sdf_r${RESOLUTION}"
     ;;

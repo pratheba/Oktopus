@@ -14,7 +14,7 @@ SDF_COMBINED_YAML="exp/train/manipulation/sdf/${CASE}_sdf_optimization.yaml"
 SDF_SETTINGS_KEY="$CASE"
 SDF_NETWORK_CONFIG="config/config_grid_b13d3_armadillo_puffer.yaml"
 
-EXTRACTOR="${EXTRACTOR:-mc}"
+EXTRACTOR="${EXTRACTOR:-ours}"
 case "$EXTRACTOR" in
   mc)
     RESOLUTION="${RESOLUTION:-128}"
@@ -23,7 +23,7 @@ case "$EXTRACTOR" in
     OUT="adapt_armadillo_puffer_mc_r${RESOLUTION}"
     ;;
   ours)
-    RESOLUTION="${RESOLUTION:-128}"
+    RESOLUTION="${RESOLUTION:-256}"
     EXPECT_FUSED=1
     OUT="adapt_armadillo_puffer_sdf_r${RESOLUTION}"
     ;;

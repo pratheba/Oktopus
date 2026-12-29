@@ -10,7 +10,7 @@ source /home/pselvaraju/miniforge3/etc/profile.d/conda.sh
 conda activate oktopus
 
 DATASET_ROOT="${DATASET_ROOT:-Pack3MDataset}"
-DATA_LIST="${DATA_LIST:-data_boots2.txt}"
+DATA_LIST="${DATA_LIST:-data_armadillo3.txt}"
 PYTHON="${CONDA_PREFIX}/bin/python"
 
 echo "[UDF preprocess] dataset=$DATASET_ROOT list=$DATA_LIST"

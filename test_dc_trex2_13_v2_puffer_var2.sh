@@ -14,7 +14,7 @@ SDF_COMBINED_YAML="exp/train/manipulation/sdf/${CASE}_sdf_optimization.yaml"
 SDF_SETTINGS_KEY="$CASE"
 SDF_NETWORK_CONFIG="config/config_grid_b13d3_trex2_13_v2_puffer.yaml"
 
-EXTRACTOR="${EXTRACTOR:-mc}"
+EXTRACTOR="${EXTRACTOR:-ours}"
 case "$EXTRACTOR" in
   mc)
     RESOLUTION="${RESOLUTION:-128}"

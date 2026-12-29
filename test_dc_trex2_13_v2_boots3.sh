@@ -14,7 +14,9 @@ SDF_COMBINED_YAML="exp/train/manipulation/sdf/${CASE}_sdf_optimization.yaml"
 SDF_SETTINGS_KEY="$CASE"
 SDF_NETWORK_CONFIG="config/config_grid_b13d3_trex2_13_v2_boots3.yaml"
 
-EXTRACTOR="${EXTRACTOR:-mc}"
+export PYTHONFAULTHANDLER=1
+export PYTHONUNBUFFERED=1
+EXTRACTOR="${EXTRACTOR:-ours}"
 case "$EXTRACTOR" in
   mc)
     RESOLUTION="${RESOLUTION:-128}"
@@ -23,6 +25,7 @@ case "$EXTRACTOR" in
     OUT="adapt_trex2_13_v2_boots3_mc_r${RESOLUTION}"
     ;;
   ours)
+    export SDF_CHECKPOINT_FUSION_0114="${SDF_CHECKPOINT_FUSION_0114:-0}"
     RESOLUTION="${RESOLUTION:-256}"
     EXPECT_FUSED=1
     OUT="adapt_trex2_13_v2_boots3_sdf_r${RESOLUTION}"
