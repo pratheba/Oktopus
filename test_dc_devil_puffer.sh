@@ -17,13 +17,14 @@ SDF_NETWORK_CONFIG="config/config_grid_b13d3_devil_puffer.yaml"
 EXTRACTOR="${EXTRACTOR:-mc}"
 case "$EXTRACTOR" in
   mc)
-    RESOLUTION="${RESOLUTION:-128}"
+    RESOLUTION="${RESOLUTION:-2048}"
     EXPECT_FUSED=1
     SDF_COMBINED_YAML="exp/train/manipulation/sdf/${CASE}_mc_sdf_optimization.yaml"
     OUT="adapt_devil_puffer_mc_r${RESOLUTION}"
     ;;
   ours)
-    RESOLUTION="${RESOLUTION:-256}"
+    export SDF_CHECKPOINT_FUSION_0114="${SDF_CHECKPOINT_FUSION_0114:-1}"
+    RESOLUTION="${RESOLUTION:-2048}"
     EXPECT_FUSED=1
     OUT="adapt_devil_puffer_sdf_r${RESOLUTION}"
     ;;

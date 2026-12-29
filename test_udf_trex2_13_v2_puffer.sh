@@ -16,6 +16,11 @@ UDF_FIXED_YAML="exp/train/manipulation/fixed/udf.yaml"
 UDF_COMBINED_YAML="exp/train/manipulation/${CASE}_udf_optimization.yaml"
 UDF_SETTINGS_KEY=""   # empty = defaults only; optionally choose a named case_overrides profile
 UDF_NETWORK_CONFIG="config/config_udf_grid_b13d3_trex2_13_v2_puffer.yaml" # trained UDF model
+export UDF_STREAM_PREPASS_0115="${UDF_STREAM_PREPASS_0115:-1}"
+export UDF_PREPASS_BATCH_SIZE="${UDF_PREPASS_BATCH_SIZE:-32768}"
+
+export PYTHONFAULTHANDLER=1
+export PYTHONUNBUFFERED=1
 
 
 RESOLUTION=2048

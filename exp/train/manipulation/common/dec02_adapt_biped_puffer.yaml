@@ -11,7 +11,7 @@ adaptations:
   src_1: 0.9
   tgt_0: 0.1
   tgt_1: 0.9
-  scale: 1.0
+  scale: 0.9
   rot_deg: 0.0
   wrap_radius: false
   rigid_radius: true
@@ -25,7 +25,7 @@ adaptations:
   snug_field_n_theta: 48
   snug_surface_band: 0.01
   snug_target_gap: 0.05
-  snug_gain: 2.0
+  snug_gain: 1.0
   snug_min_scale: 0.0
   snug_max_scale: 1.4
   snug_min_count: 6
@@ -77,14 +77,14 @@ adaptations:
   cut_avatar: false
   name: r_arm
 - target_key: biped_6_v1|l_arm
-  accessory_key: puffer_3_v1|l_arm
+  accessory_key: puffer_3_v1|r_arm
   mode: direct
   cache_as: biped_puffer_l_arm
-  src_0: 0.15
+  src_0: 0.2
   src_1: 0.7
-  tgt_0: 0.5
+  tgt_0: 0.6
   tgt_1: 0.9
-  scale: 0.9
+  scale: 0.8
   rot_deg: 0.0
   wrap_radius: true
   rigid_radius: false
