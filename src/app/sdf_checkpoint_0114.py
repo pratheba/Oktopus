@@ -40,7 +40,7 @@ class FinishedFields:
             raise ValueError('Unsupported finished-field journal version')
 
     @classmethod
-    def create(cls, output_folder, grid, plan, config, out_name):
+    def create(cls, output_folder, grid, plan, config, out_name, *, deformation_manifest=None):
         directory = Path(tempfile.mkdtemp(prefix='sdf_fields_0114-', dir=output_folder))
         # Only extraction options, not model/handle objects from arg.
         opts = {k: v for k, v in config.items() if k.startswith('dcsdd_') or k == 'level'}
@@ -54,6 +54,8 @@ class FinishedFields:
                         origin=np.asarray(grid.grid_config['origin']).tolist(),
                         level=float(grid.grid_config['level']),
                         plan=asdict(plan), config=opts, out_name=out_name, fields=[])
+        if deformation_manifest is not None:
+            manifest['shared_deformation_0117'] = str(Path(deformation_manifest).resolve())
         _atomic_json(directory / 'manifest.json', manifest)
         print('[sdf_checkpoint_0114] journal=', directory.resolve(), flush=True)
         return cls(directory)

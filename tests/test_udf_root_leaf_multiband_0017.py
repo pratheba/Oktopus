@@ -113,3 +113,31 @@ def test_no_deleting_input_directory(tmp_path):
     common, sdf, udf = fixture_paths(tmp_path)
     with pytest.raises(ValueError, match='overlaps'):
         run(sdf_shape=sdf, udf_root=udf, common_yaml=common, out=sdf / 'bad')
+
+
+def test_yaml_only_aligned_stamp_validated_without_environment(tmp_path, monkeypatch):
+    from shared_deformation_0117 import BINDING, SETTING, SWITCH, SDFDeformationJournal, binding_for_sdf
+    from udf_root_leaf_multiband import _check_sources, _get_plan
+    monkeypatch.delenv(SWITCH, raising=False)
+    common, sdf, udf = fixture_paths(tmp_path)
+    cfg = yaml.safe_load(common.read_text())
+    items = cfg['adaptations']
+    journal = SDFDeformationJournal(sdf, items, {}, 256)
+    for i, item in enumerate(items):
+        journal.record(i, item, item, [])
+    journal.finish(root_parts=True)
+    binding = binding_for_sdf(sdf, items, {}, config={SETTING: True})
+    stamp_file = udf / 'udf_only_consensus_provenance.json'
+    stamp = json.loads(stamp_file.read_text())
+    stamp[BINDING] = binding
+    stamp_file.write_text(json.dumps(stamp))
+    plan = _get_plan(common)
+    _check_sources(sdf, udf, common, plan)
+    stamp[BINDING]['sha256'] = 'wrong'
+    stamp_file.write_text(json.dumps(stamp))
+    with pytest.raises(ValueError, match='not aligned'):
+        _check_sources(sdf, udf, common, plan)
+    stamp[BINDING] = None
+    stamp_file.write_text(json.dumps(stamp))
+    monkeypatch.setenv(SWITCH, '1')
+    _check_sources(sdf, udf, common, plan)

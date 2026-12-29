@@ -53,13 +53,22 @@ def _check_sources(sdf_shape, udf_root, common_yaml, plan, allow_unstamped=False
     for name in plan.part_names:
         if not (sdf_shape / 'riggable_parts' / (name + '.ply')).is_file():
             raise FileNotFoundError(f'Missing original unstitched SDF mesh: {name}.ply')
+    from shared_deformation_0117 import BINDING, SETTING, binding_for_sdf, enabled
+    cfg = yaml.safe_load(Path(common_yaml).read_text(encoding='utf-8'))
     stamp_file = udf_root / 'udf_only_consensus_provenance.json'
     if stamp_file.is_file():
         stamp = json.loads(stamp_file.read_text(encoding='utf-8'))
+        # This postprocessor receives only the common YAML, not the generated
+        # UDF config. The validated evidence stamp records the actual mode.
+        # A null binding means explicitly independent evidence.
+        mode = {SETTING: stamp[BINDING] is not None} if BINDING in stamp else None
+        binding = binding_for_sdf(sdf_shape, cfg['adaptations'], cfg.get('blend_groups', {}), config=mode)
         digest = hashlib.sha256(Path(common_yaml).read_bytes()).hexdigest()
+        if stamp.get(BINDING) != binding:
+            raise ValueError('UDF-only evidence is not aligned to the selected SDF run')
         if stamp.get('common_sha256') != digest:
             raise ValueError('UDF-only evidence was produced using a different common YAML')
-    elif not allow_unstamped:
+    elif enabled() or not allow_unstamped:
         raise ValueError('UDF-only evidence has no provenance stamp; regenerate or pass --allow-unstamped-udf explicitly')
     return manifest
 

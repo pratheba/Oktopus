@@ -10,6 +10,7 @@ from tqdm.autonotebook import tqdm
 #import app_utils as utils
 import app_utils_3dvec as utils
 
+from shared_deformation_0117 import SDFDeformationJournal, enabled as shared_deformation_enabled
 from snug_field_io import (
     resolve_shared_snug_field_path,
     save_shared_snug_field,
@@ -1731,7 +1732,7 @@ class AgentSDF(AgentBase):
     @torch.no_grad()
     def _stream_combined_wrap_cone(self, arg, cfg, items, raw_config,
                                    avatar_handle, output_folder, out_name,
-                                   batch_size):
+                                   batch_size, deformation_0117=None):
         """0046/0103: validated direct rigid/wrap sections, single output.
 
         One localization traversal per section. Each section retains compact
@@ -1867,6 +1868,8 @@ class AgentSDF(AgentBase):
                     raise ValueError('filter batch size must be positive')
                 # 0045's mathematical no-op auto-snug is mandatory here.
                 wrap_arg['auto_avatar_snug_field'] = False
+                if deformation_0117 is not None:
+                    deformation_0117.record(j, item, wrap_arg, ())
                 from app.sdf_stream_evaluator import SDFStreamPiece
                 piece_stream = SDFStreamPiece(
                     batch_size=batch_size, outdir=piece_dir,
@@ -2390,6 +2393,12 @@ class AgentSDF(AgentBase):
 
         out_name = f'{shape_name}_{exp_name}'
         os.makedirs(output_folder, exist_ok=True)
+        deformation_0117 = None
+        if shared_deformation_enabled(raw_config):
+            deformation_0117 = SDFDeformationJournal(
+                output_folder, adaptation_items,
+                raw_config.get('blend_groups', {}) if isinstance(raw_config, dict) else {},
+                mc_grid.reso)
 
         batch_size = int(extraction_config.get('sdf_inference_batch_size', 64**3))
         if batch_size <= 0:
@@ -2413,7 +2422,9 @@ class AgentSDF(AgentBase):
             # combined/wrap features rather than changing their semantics.
             self._stream_combined_wrap_cone(
                 arg, extraction_config, adaptation_items, raw_config,
-                handle, output_folder, out_name, batch_size)
+                handle, output_folder, out_name, batch_size, deformation_0117)
+            if deformation_0117 is not None:
+                deformation_0117.finish(root_parts=root_leaf_plan is not None, fused=fused_exterior_0087)
             return
         # For independent per-item meshes, the full accumulator is unused.
         # Broad filtering uses only MCGrid geometry and separate marks.
@@ -2438,7 +2449,9 @@ class AgentSDF(AgentBase):
                 raise ValueError('0114 requires sparse root/leaf fused Ours, level=0, disk scratch, no partial benchmark')
             from app.sdf_checkpoint_0114 import FinishedFields
             journal_0114 = FinishedFields.create(output_folder, mc_grid, root_leaf_plan,
-                                                 extraction_config, out_name)
+                                                 extraction_config, out_name,
+                                                 deformation_manifest=(str(deformation_0117.run_manifest)
+                                                                       if deformation_0117 is not None else None))
         if journal_0114 is None and needs_global_union and getattr(mc_grid, 'geometry_only', False):
             raise RuntimeError('Combined legacy SDF needs a non-geometry-only MCGrid')
         if journal_0114 is not None:
@@ -2751,6 +2764,8 @@ class AgentSDF(AgentBase):
                     adapt_arg['accessory_curve_handle'] = accessory_curve_handle
 
                     if stream_requested:
+                        if deformation_0117 is not None:
+                            deformation_0117.record(item_index, item, adapt_arg, ())
                         self._stream_individual_rigid_boot(
                             curve, mc_grid, adapt_arg, accessory_key,
                             extraction_config, item_index, mode, batch_size,
@@ -2985,6 +3000,11 @@ class AgentSDF(AgentBase):
 #                                }
 
 
+                # Save the actual field used by the corrected pass and the exact
+                # seam coefficients (0053 applies these in its callback).
+                if deformation_0117 is not None:
+                    deformation_0117.record(item_index, item, adapt_arg,
+                                            seam_plan.get(item_index, ()))
                 # Warp the accessory's normalized radial inference queries,
                 # not the output SDF or grid. Do this after any snug-field rerun.
                 if item_index in seam_plan and not direct_0053:
@@ -3748,6 +3768,8 @@ class AgentSDF(AgentBase):
                 "combined union/extraction skipped "
                 "(combine_adaptations=false)."
             )
+            if deformation_0117 is not None:
+                deformation_0117.finish()
             return
 
         # Every blend group is merged and released as soon as its last member
@@ -3765,6 +3787,8 @@ class AgentSDF(AgentBase):
             if not root_leaf_plan.export_legacy_combined and not fused_exterior_0087:
                 print('[part_adapt] riggable root-leaves exported; '
                       'global Boolean union deliberately skipped')
+                if deformation_0117 is not None:
+                    deformation_0117.finish(root_parts=True)
                 return
 
         if journal_0114 is not None:
@@ -3825,6 +3849,8 @@ class AgentSDF(AgentBase):
             mesh_file = op.join(output_folder, f'{out_name}.ply')
             os.makedirs(op.dirname(mesh_file), exist_ok=True)
             mesh.export(mesh_file)
+        if deformation_0117 is not None:
+            deformation_0117.finish(root_parts=root_leaf_plan is not None, fused=fused_exterior_0087)
 
     @torch.no_grad()
     def action_part_mixing(self, arg):
