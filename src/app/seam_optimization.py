@@ -23,6 +23,7 @@ import math
 import numpy as np
 from scipy.optimize import least_squares
 from ngc.wrap_tilt import wrap_tilt_after_wrap
+from ngc.adapt_handedness import effective_transverse_flips
 
 
 @dataclass(frozen=True)
@@ -90,6 +91,12 @@ def _wrap_reference_radius(curve, s):
 
 
 def _reject_post_wrap_tilt_for_query_seams(item):
+    # The seam fitter uses rotation-only frame conversions. Do not silently
+    # fit or replay those coefficients for reflected material coordinates.
+    if any(effective_transverse_flips(item)):
+        raise ValueError("Active query seam optimization does not support "
+                         "effective flip_u/flip_v (including preserve_handedness); "
+                         "disable query seam optimization for this blend group")
     # Query-space seams still assume the legacy model-space tilt.
     if (wrap_tilt_after_wrap(item)
             and any(float(item.get(k) or 0.0) != 0.0 for k in ('tilt_u', 'tilt_v'))):
