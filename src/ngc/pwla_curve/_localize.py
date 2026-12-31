@@ -12,6 +12,7 @@ from scipy.spatial.transform import Rotation, Slerp
 from scipy.interpolate import PchipInterpolator
 from handle_utils import CylindersMesh
 from ngc.wrap_tilt import wrap_tilt_after_wrap
+from ngc.adapt_handedness import effective_transverse_flips
 from scipy.ndimage import gaussian_filter1d
 from curve_utils.visualize_util import *
 from curve_utils.curve_utils import *
@@ -57,6 +58,22 @@ class _StageTimer0060:
             record[0] += now - self.started
             record[1] += 1
         self.started = perf_counter()
+
+
+def _adapt_accessory_theta(theta_avatar, delta_theta, adapt_arg):
+    """Inverse query: rotate, then reflect in accessory-local U/V axes.
+
+    Keep the original avatar angle for its radius and snug-field lookups.
+    Reflection is about the selected UV center, not about world axes.
+    With both switches off, return the exact legacy expression.
+    """
+    theta = theta_avatar + delta_theta
+    flip_u, flip_v = effective_transverse_flips(adapt_arg)
+    if flip_u:
+        theta = np.pi - theta
+    if flip_v:
+        theta = -theta
+    return theta
 
 
 def _wrap_tilt_inverse_uv(avatar_core, accessory_core, avatar_coords,
@@ -105,6 +122,13 @@ def _wrap_tilt_inverse_uv(avatar_core, accessory_core, avatar_coords,
         distance = np.maximum(direction * (arc - anchor_arc), 0.0)
         shifts.append(np.tan(np.deg2rad(angle)) * distance)
     du, dv = shifts
+    # The inverse query is F R, so undo an accessory-axis displacement
+    # with R^-1 F (F includes the optional handedness correction).
+    flip_u, flip_v = effective_transverse_flips(adapt_arg)
+    if flip_u:
+        du = -du
+    if flip_v:
+        dv = -dv
     c, sn = np.cos(delta_theta), np.sin(delta_theta)
     # W rotates the avatar query by +rot_deg; use R(-rot_deg) for the
     # displacement so tilt_u/v retain their accessory-oriented axes.
@@ -1644,7 +1668,7 @@ class _LocalizeMixin:
         scale_y = acc_radius_y / (avatar_radius_y + 1e-12)
         scale_z = acc_radius_z / (avatar_radius_z + 1e-12)
 
-        theta_tgt = theta_avatar + delta_theta
+        theta_tgt = _adapt_accessory_theta(theta_avatar, delta_theta, adapt_arg)
 
         # ------------------------------------------------------------
         # 9) Radial mapping
@@ -1655,7 +1679,6 @@ class _LocalizeMixin:
 
         if adapt_arg.get("wrap_radius", False):
             theta_src = theta_avatar
-            theta_tgt = theta_avatar + delta_theta
 
 
             wrap_src = np.asarray(wrap_src, dtype=np.float64)
@@ -2219,7 +2242,6 @@ class _LocalizeMixin:
             #rigid_radial_scale = float(adapt_arg.get("rigid_radial_scale", 5.0))
             #scale_rho = np.full_like(rho_avatar, rigid_radial_scale)
             rho_acc = rho_avatar * scale_rho
-            theta_tgt = theta_avatar + delta_theta
             if adapt_arg.get("debug_rigid_coords", False):
                 print(
                     "[rigid coords]",
@@ -2264,7 +2286,6 @@ class _LocalizeMixin:
             # Fallback non-wrap mapping. Use centered rho/theta and average radius scale.
             scale_rho = global_scale * 0.5 * (scale_y + scale_z)
             rho_acc = rho_avatar * scale_rho
-            theta_tgt = theta_avatar + delta_theta
 
         # ------------------------------------------------------------
         # 10) Build accessory physical local coordinates
