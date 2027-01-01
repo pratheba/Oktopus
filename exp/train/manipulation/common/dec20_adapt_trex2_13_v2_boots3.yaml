@@ -3,157 +3,96 @@
 # Generated SDF and UDF YAMLs both inherit these adaptations, in exact order.
 # Extracted from: nov25_adapt_trex1_puffer_sdf_optimization.yaml
 adaptations:
-#- target_key: trex_13_v2|back_r_leg
-#  accessory_key: boots_3_v1|shaft
-#  mode: direct
-#  cache_as: trex_shaft_back_r_leg
-#  src_0: 0.5
-#  src_1: 0.95
-#  tgt_0: 0.2
-#  tgt_1: 0.8
-#  scale: 2.0
-#  rot_deg: -90.0
-#  wrap_radius: false 
-#  rigid_radius: true
-#  auto_avatar_snug_field: true
-#  snug_field_n_s: 12
-#  snug_field_n_theta: 48
-#  snug_surface_band: 0.01
-#  snug_target_gap: 0.05
-#  snug_gain: 2.0
-#  snug_min_scale: 0.8
-#  snug_max_scale: 1.4
-#  snug_min_count: 6
-#  snug_smooth_s: 0.75
-#  snug_smooth_theta: 0.75
-#  snug_debug: true
-#  accessory_offset_mode: none
-#  use_soft_snug: true
-#  local_offset_strength: 0.15
-#  local_offset_band: 0.03
-#  local_offset_gate_sigma: 0.01
-#  use_hard_avatar_clamp: true
-#  hard_clearance: 1.0e-05
-#  avatar_clearance: 1.0e-05
-#  cut_avatar: false
-#  name: boot_shaft
-#
-#- target_key: trex_13_v2|back_r_leg_heel
-#  accessory_key: boots_3_v1|heel
-#  mode: direct
-#  cache_as: trex_heel_back_r_leg_heel_1
-#  src_0: 0.0
-#  src_1: 0.3
-#  tgt_0: 0.2
-#  tgt_1: 0.7
-#  scale: 2.5
-#  rot_deg: -150.0
-#  tloc:
-#   - 0.0
-#   - 0.0
-#   - 0.0
-#  tilt_u: 0.0
-#  tilt_u_anchor: 0.7
-#  tilt_u_end: 0.2
-#  wrap_radius: false
-#  rigid_radius: true
-#  use_adapt_control_filter_grid: false
-#  avatar_cylinder_radius_scale: 1.0
-#  avatar_filter_radius_scale: 1.0
-#  use_accessory_support_clamp: true
-#  support_rho_limit: 1.0
-#  support_w_limit: 999.0
-#  auto_avatar_snug_field: false
-#  snug_field_n_s: 12
-#  snug_field_n_theta: 48
-#  snug_surface_band: 0.01
-#  snug_target_gap: 0.05
-#  snug_gain: 2.0
-#  snug_min_scale: 0.8
-#  snug_max_scale: 1.4
-#  snug_min_count: 6
-#  snug_smooth_s: 0.75
-#  snug_smooth_theta: 0.75
-#  snug_debug: true
-#  accessory_offset_mode: none
-#  use_soft_snug: true
-#  local_offset_strength: 0.15
-#  local_offset_band: 0.03
-#  local_offset_gate_sigma: 0.01
-#  use_hard_avatar_clamp: false
-#  hard_clearance: 1.0e-05
-#  avatar_clearance: 1.0e-05
-#  cut_avatar: false
-#  name: boot_heel_1
-#
-#- target_key: trex_13_v2|back_r_leg_heel
-#  accessory_key: boots_3_v1|heel
-#  mode: direct
-#  cache_as: trex_heel_back_r_leg_heel
-#  src_0: 0.0
-#  src_1: 0.3
-#  tgt_0: 0.2
-#  tgt_1: 0.7
-#  scale: 2.5
-#  rot_deg: -105.0
-#  tloc:
-#   - 0.0
-#   - 0.0
-#   - 0.0
-#  tilt_u: 0.0
-#  tilt_u_anchor: 0.7
-#  tilt_u_end: 0.2
-#  wrap_radius: false
-#  rigid_radius: true
-#  use_adapt_control_filter_grid: false
-#  avatar_cylinder_radius_scale: 1.0
-#  avatar_filter_radius_scale: 1.0
-#  use_accessory_support_clamp: true
-#  support_rho_limit: 1.0
-#  support_w_limit: 999.0
-#  auto_avatar_snug_field: false
-#  snug_field_n_s: 12
-#  snug_field_n_theta: 48
-#  snug_surface_band: 0.01
-#  snug_target_gap: 0.05
-#  snug_gain: 2.0
-#  snug_min_scale: 0.8
-#  snug_max_scale: 1.4
-#  snug_min_count: 6
-#  snug_smooth_s: 0.75
-#  snug_smooth_theta: 0.75
-#  snug_debug: true
-#  accessory_offset_mode: none
-#  use_soft_snug: true
-#  local_offset_strength: 0.15
-#  local_offset_band: 0.03
-#  local_offset_gate_sigma: 0.01
-#  use_hard_avatar_clamp: false
-#  hard_clearance: 1.0e-05
-#  avatar_clearance: 1.0e-05
-#  cut_avatar: false
-#  name: boot_heel
+- target_key: trex_13_v2|back_r_leg
+  accessory_key: boots_3_v1|shaft
+  mode: direct
+  cache_as: trex_shaft_back_r_leg
+  src_0: 0.5
+  src_1: 0.95
+  tgt_0: 0.2
+  tgt_1: 0.8
+  scale: 0.9 #2.0
+  rot_deg: -90.0
+  wrap_radius: true 
+  rigid_radius: false
+  preserve_handedness: true
+  auto_avatar_snug_field: true
+  snug_field_n_s: 12
+  snug_field_n_theta: 48
+  snug_surface_band: 0.01
+  snug_target_gap: 0.05
+  snug_gain: 2.0
+  snug_min_scale: 0.8
+  snug_max_scale: 1.4
+  snug_min_count: 6
+  snug_smooth_s: 0.75
+  snug_smooth_theta: 0.75
+  snug_debug: true
+  accessory_offset_mode: none
+  use_soft_snug: true
+  local_offset_strength: 0.15
+  local_offset_band: 0.03
+  local_offset_gate_sigma: 0.01
+  use_hard_avatar_clamp: true
+  hard_clearance: 1.0e-05
+  avatar_clearance: 1.0e-05
+  cut_avatar: false
+  name: boot_shaft
+
+- target_key: trex_13_v2|back_r_leg_heel
+  accessory_key: boots_3_v1|heel
+  mode: direct
+  cache_as: trex_heel_back_r_leg_heel_1
+  src_0: 0.0 # 0.0
+  src_1: 0.3 #0.3
+  tgt_0: 0.3
+  tgt_1: 0.8
+  scale: 0.9 #0.8  #2.0 #2.0
+  rot_deg: -105.0 #-105.0 #-105.0
+  tloc:
+   - 0.0 #-0.1 #0.1 +v2 up
+   - -0.05 #-0.1 #+ve front, -ve back
+   - -0.05 #-0.1 # 0.1 to the right
+  tilt_v: 0.0 #-10.0 #10.0
+  tilt_v_anchor: 0.8
+  tilt_v_end: 0.3
+  tilt_u: 0.0 #10.0 #10.0
+  tilt_u_anchor: 0.8
+  tilt_u_end: 0.2
+  wrap_radius: true #false
+  rigid_radius: false #true
+  preserve_handedness: true
+  use_adapt_control_filter_grid: false
+  avatar_cylinder_radius_scale: 1.0
+  avatar_filter_radius_scale: 1.0
+  use_accessory_support_clamp: true
+  support_rho_limit: 1.0
+  support_w_limit: 999.0
+  accessory_offset_mode: none
+  name: boot_heel_1
+
 
 
 - target_key: trex_13_v2|back_r_leg_foot
   accessory_key: boots_3_v1|foot
   mode: direct
   cache_as: trex_foot_back_r_leg_foot
-  src_0: 0.1
+  src_0: 0.0
   src_1: 0.8
-  tgt_0: 0.2
-  tgt_1: 0.9
-  scale: 0.85
+  tgt_0: 0.1
+  tgt_1: 0.9 #0.88 #0.8 fits the shape
+  scale: 0.8 #0.85
   rot_deg: -90.0
   tloc:
     - 0.0
     - 0.0
     - 0.0
-  tilt_v: 2.0
+  tilt_v: -5.0
   tilt_v_anchor: 0.2
   tilt_v_end: 0.9
   wrap_radius: true
   rigid_radius: false
+  preserve_handedness: true
   auto_avatar_snug_field: true
   snug_field_n_s: 12
   snug_field_n_theta: 48
@@ -177,19 +116,65 @@ adaptations:
   cut_avatar: false
   name: boot_foot
 
+
+#- target_key: trex_13_v2|back_l_leg_foot
+#  accessory_key: boots_3_v1|foot
+#  mode: direct
+#  cache_as: trex_foot_back_l_leg_foot
+#  src_0: 0.1
+#  src_1: 0.8
+#  tgt_0: 0.2
+#  tgt_1: 0.88 #0.9
+#  scale: 1.2
+#  rot_deg: -90.0
+#  tloc:
+#    - 0.0
+#    - 0.0
+#    - 0.0
+#  tilt_v: 0.0
+#  tilt_v_anchor: 0.2
+#  tilt_v_end: 0.9
+#  wrap_radius: false
+#  rigid_radius: true
+#  auto_avatar_snug_field: true
+#  snug_field_n_s: 12
+#  snug_field_n_theta: 48
+#  snug_surface_band: 0.01
+#  snug_target_gap: 0.05
+#  snug_gain: 2.0
+#  snug_min_scale: 0.8
+#  snug_max_scale: 1.4
+#  snug_min_count: 6
+#  snug_smooth_s: 0.75
+#  snug_smooth_theta: 0.75
+#  snug_debug: true
+#  accessory_offset_mode: none
+#  use_soft_snug: true
+#  local_offset_strength: 0.15
+#  local_offset_band: 0.03
+#  local_offset_gate_sigma: 0.01
+#  use_hard_avatar_clamp: true
+#  hard_clearance: 1.0e-05
+#  avatar_clearance: 1.0e-05
+#  cut_avatar: false
+#  name: boot_foot_rigid
+
 root_leaves:
   output_mode: separate_parts
   export_legacy_combined: false
   parts:
-    #boot_shaft:
-    #  adaptation_name: boot_shaft
-    #boot_heel_1:
-    #  adaptation_name: boot_heel_1
-    #  attach_to: boot_shaft
-    #boot_heel:
-    #  adaptation_name: boot_heel
+    boot_shaft:
+      adaptation_name: boot_shaft
+    boot_heel_1:
+      adaptation_name: boot_heel_1
+      attach_to: boot_shaft
+    #boot_heel_2:
+    #  adaptation_name: boot_heel_2
     #  attach_to: boot_shaft
     boot_foot:
       adaptation_name: boot_foot
-      #attach_to: boot_heel
+      attach_to: boot_heel_1
+      #attach_to: boot_heel_2
       #attach_to: boot_shaft
+    #boot_foot_rigid:
+    #  adaptation_name: boot_foot_rigid

@@ -18,6 +18,7 @@ adaptations:
   adapt_use_owned_gate: false
   wrap_radius: true
   rigid_radius: false
+  preserve_handedness: true
   scale: 0.93 #0.9
   tilt_u: -3.0
   tilt_u_anchor: 0.6
@@ -41,6 +42,7 @@ adaptations:
   detail_tile_end: 0.8
   mesh_blend_delta: 0.005
   name: boot_shaft
+
 - target_key: armadillo_13_v3|l_foot
   accessory_key: platform_boots_2_v1|foot
   mode: direct
@@ -51,6 +53,7 @@ adaptations:
   tgt_1: 0.1
   scale: 2.3 #2.4
   rot_deg: 180.0
+  preserve_handedness: true
   tloc:
   - 0.0
   - 0.0
