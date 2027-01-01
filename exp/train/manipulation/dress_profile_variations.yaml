@@ -1,0 +1,26 @@
+# Standalone dress; no avatar, no SDF/UDF adaptation. One independent run per variant.
+# Assumption: bottom s=0 is waist and s=1 is hem. Reverse profile if needed.
+shape: dress_2_v2
+operation: shape_transform
+model: config/config_grid_b13d3_armadillo3_dress2_v2.yaml
+base: {}
+variants:
+  original: {}
+  slim:
+    radial_scaling: {bottom: {coords: [0.0, 0.25, 0.65, 1.0], scales: [1.0, 1.0, 0.8, 0.7]}}
+  aline_mild:
+    radial_scaling: {bottom: {coords: [0.0, 0.25, 1.0], scales: [1.0, 1.0, 1.4]}}
+  aline_wide:
+    radial_scaling: {bottom: {coords: [0.0, 0.25, 1.0], scales: [1.0, 1.0, 1.8]}}
+  bell:
+    radial_scaling: {bottom: {coords: [0.0, 0.3, 0.55, 0.8, 1.0], scales: [1.0, 1.0, 1.4, 1.7, 1.7]}}
+  mermaid:
+    radial_scaling: {bottom: {coords: [0.0, 0.25, 0.65, 0.8, 1.0], scales: [1.0, 1.0, 0.75, 0.9, 1.7]}}
+  tulip:
+    radial_scaling: {bottom: {coords: [0.0, 0.25, 0.6, 1.0], scales: [1.0, 1.0, 1.5, 0.85]}}
+  bubble:
+    radial_scaling: {bottom: {coords: [0.0, 0.2, 0.6, 0.85, 1.0], scales: [1.0, 1.0, 1.8, 1.35, 0.8]}}
+  tapered:
+    radial_scaling: {bottom: {coords: [0.0, 0.25, 1.0], scales: [1.0, 1.0, 0.65]}}
+  umbrella:
+    radial_scaling: {bottom: {coords: [0.0, 0.2, 0.5, 1.0], scales: [1.0, 1.0, 1.6, 1.6]}}
