@@ -688,6 +688,13 @@ class AgentSDF(AgentBase):
         config['handle'] = handle
         self.apply_transform(config)
 
+        radial_profiles = {}
+        if config.get('radial_scaling'):
+            if config.get('scaling') or config.get('pose') or config.get('tilt'):
+                raise ValueError('Standalone radial_scaling cannot yet be combined with axial scaling, pose or tilt')
+            from dress_radial_profile import prepare_radial_profiles, radial_queries
+            radial_profiles = prepare_radial_profiles(handle, config['radial_scaling'])
+
         # Diagnose clipping: large factors such as 5x may exceed a 1.2 unit grid.
         grid = mc_grid.grid_config
         origin = np.asarray(grid['origin'], dtype=np.float64).reshape(3)
@@ -740,6 +747,10 @@ class AgentSDF(AgentBase):
                     accepted = 0
                     print(f'[shape stream] curve={curve.name}', flush=True)
                     for data, idx in iter_localized_curve(curve, mc_grid, local_batch):
+                        if str(curve.name) in radial_profiles:
+                            data, idx = radial_queries(data, idx, radial_profiles[str(curve.name)])
+                            if not len(idx):
+                                continue
                         vals = predict(curve, data)
                         accepted += len(idx)
                         yield idx, vals
@@ -759,6 +770,8 @@ class AgentSDF(AgentBase):
         else:
             for curve in handle.curves:
                 curve_data, kidx = curve.filter_grid(mc_grid)
+                if str(curve.name) in radial_profiles:
+                    curve_data, kidx = radial_queries(curve_data, kidx, radial_profiles[str(curve.name)])
                 if len(kidx) == 0:
                     print(f'[shape transform WARNING] no grid samples for curve {curve.name}')
                     continue

@@ -1,0 +1,26 @@
+# Standalone dress, same bottom for every run. Axial length only.
+# Assumption: top s=1 is the waist attachment. Use anchor: start if waist is s=0.
+shape: dress_2_v2
+operation: shape_transform
+model: config/config_grid_b13d3_armadillo3_dress2_v2.yaml
+base: {}
+variants:
+  original: {}
+  long_no_tile:
+    scaling:
+      top: {coords: [0.0, 1.0], scales: [1.5, 1.5], anchor: end, use_tiled_detail: false}
+  long_tile:
+    scaling:
+      top: {coords: [0.0, 1.0], scales: [1.5, 1.5], anchor: end, use_tiled_detail: true, detail_tiles: auto, detail_tile_region: auto, inverse_stretch_base: true, detail_seam_match: true, detail_seam_width: 0.08, detail_boundary_blend: 0.15}
+  very_long_no_tile:
+    scaling:
+      top: {coords: [0.0, 1.0], scales: [2.0, 2.0], anchor: end, use_tiled_detail: false}
+  very_long_tile:
+    scaling:
+      top: {coords: [0.0, 1.0], scales: [2.0, 2.0], anchor: end, use_tiled_detail: true, detail_tiles: auto, detail_tile_region: auto, inverse_stretch_base: true, detail_seam_match: true, detail_seam_width: 0.08, detail_boundary_blend: 0.15}
+  short_no_tile:
+    scaling:
+      top: {coords: [0.0, 1.0], scales: [0.65, 0.65], anchor: end, use_tiled_detail: false}
+  short_tile:
+    scaling:
+      top: {coords: [0.0, 1.0], scales: [0.65, 0.65], anchor: end, use_tiled_detail: true, detail_tiles: auto, detail_tile_region: auto, inverse_stretch_base: true, detail_seam_match: true, detail_seam_width: 0.08, detail_boundary_blend: 0.15}
