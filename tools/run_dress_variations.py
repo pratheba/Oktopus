@@ -22,7 +22,8 @@ def main():
     p.add_argument('--prefix', help='Output run name prefix (default: preset filename)')
     p.add_argument('--only', nargs='+', help='Run named variants only')
     p.add_argument('--scratch', default='logs')
-    p.add_argument('--dcsdd-repo', default='third_party/dcsdd')
+    p.add_argument('--dcsdd-repo', default=os.environ.get('DCSDD_REPO') or 'third_party/dcsdd',
+                   help='DCSDD path relative to repository root (or explicit absolute override)')
     p.add_argument('--dry-run', action='store_true')
     a = p.parse_args()
     root = a.repo.resolve()
@@ -32,6 +33,9 @@ def main():
     model = a.model or spec['model']
     if not (root / model).is_file() or not (root / 'test_dc.py').is_file():
         p.error('Model config or test_dc.py not found in repository')
+    # AgentSDFDC loads DCSDD even for its native MC comparison path.
+    if not (root / a.dcsdd_repo).is_dir():
+        p.error(f'DCSDD repository not found: {root / a.dcsdd_repo}; set --dcsdd-repo')
     if a.resolution < 2 or a.grid_size <= 0:
         p.error('Positive grid size and resolution >= 2 required')
     cfg = yaml.safe_load((root / model).read_text())
@@ -56,10 +60,11 @@ def main():
         cmd = [sys.executable, '-u', 'test_dc.py', '-a', 'sdf_dc', '-c', model,
                '-s', spec['shape'], '-o', run, '-y', str(relative), '-r', str(a.resolution),
                '-ckpt', a.checkpoint, '--operation', 'shape_transform',
-               '--surface-extraction', a.extractor, '--grid-size', str(a.grid_size)]
+               '--surface-extraction', a.extractor, '--grid-size', str(a.grid_size),
+               '--dcsdd-repo', a.dcsdd_repo]
         if a.extractor == 'ours':
             cmd += ['--shape-transform-stream', '--sdf-grid-memmap-dir', a.scratch,
-                    '--dcsdd-repo', a.dcsdd_repo, '--dcsdd-methods', 'ours',
+                    '--dcsdd-methods', 'ours',
                     '--dcsdd-outer-iters', '5', '--dcsdd-inner-iters', '3',
                     '--dcsdd-mu', '0.5', '--dcsdd-dc-weight', '0.4']
         else:
